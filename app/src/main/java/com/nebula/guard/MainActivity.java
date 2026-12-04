@@ -44,7 +44,7 @@ public class MainActivity extends Activity implements GuardView.Host {
         view = new GuardView(this, this);
         setContentView(view);
 
-        view.deepScan = ScanSettings.deep(this);
+        view.scanMode = ScanSettings.mode(this);
         view.autoScan = ScanSettings.auto(this);
         view.trusted = TrustStore.entries(this);
         view.history = ScanHistory.list(this);
@@ -81,11 +81,12 @@ public class MainActivity extends Activity implements GuardView.Host {
 
     private void runScan(int duringScreen, int afterScreen, boolean recordHistory) {
         if (view.scanning) return;
-        final boolean deep = view.deepScan;
+        final int mode = view.scanMode;
+        final boolean full = mode == ScanSettings.MODE_FULL;
         final Set<String> trusted = TrustStore.packages(this);
         view.scanning = true;
         view.scanPct = 0;
-        view.scanStage = deep ? "准备深度体检" : "准备体检";
+        view.scanStage = mode == ScanSettings.MODE_EMERGENCY ? "准备紧急筛查" : (full ? "准备全方位自检" : "准备强力驱动扫描");
         view.screen = duringScreen;
         view.scroll = 0;
         view.invalidate();
@@ -96,7 +97,7 @@ public class MainActivity extends Activity implements GuardView.Host {
                     view.scanPct = percent;
                     view.scanStage = stage;
                     if (view.screen == GuardView.SCAN) view.invalidate();
-                }), deep, trusted);
+                }), mode, trusted);
             } catch (Throwable t) {
                 ui.post(() -> {
                     view.scanning = false;
@@ -110,8 +111,9 @@ public class MainActivity extends Activity implements GuardView.Host {
             ui.post(() -> {
                 view.report = scanned;
                 view.scanning = false;
+                view.selfCheck = scanned.selfCheck;
                 if (recordHistory) {
-                    ScanHistory.add(this, scanned, deep);
+                    ScanHistory.add(this, scanned, full);
                     view.history = ScanHistory.list(this);
                 }
                 view.trusted = TrustStore.entries(this);
@@ -120,6 +122,10 @@ public class MainActivity extends Activity implements GuardView.Host {
                     view.scroll = 0;
                 }
                 view.invalidate();
+                if (full && scanned.selfCheck != null) {
+                    ToastHost.show(this, "全方位自检：" + scanned.selfCheck.pass + " 通过，"
+                            + scanned.selfCheck.warn + " 警告，" + scanned.selfCheck.fail + " 异常");
+                }
             });
         });
     }
@@ -353,11 +359,64 @@ public class MainActivity extends Activity implements GuardView.Host {
     }
 
     @Override
-    public void setDeepScan(boolean deep) {
-        view.deepScan = deep;
-        ScanSettings.setDeep(this, deep);
-        ToastHost.show(this, deep ? "已切换深度模式，下次体检生效" : "已切换快速模式，下次体检生效");
+    public void setScanMode(int mode) {
+        if (mode < ScanSettings.MODE_EMERGENCY || mode > ScanSettings.MODE_FULL) return;
+        view.scanMode = mode;
+        ScanSettings.setMode(this, mode);
+        ToastHost.show(this, "已切换：" + SelfCheck.modeName(mode) + "，下次体检生效");
         view.invalidate();
+    }
+
+    @Override
+    public void runSelfCheck() {
+        if (view.repairing) return;
+        view.repairing = true;
+        view.invalidate();
+        bg.execute(() -> {
+            try {
+                SelfCheck.Result r = SelfCheck.run(this, view.report);
+                ui.post(() -> {
+                    view.selfCheck = r;
+                    view.repairing = false;
+                    view.invalidate();
+                    ToastHost.show(this, "自检：" + r.pass + " 通过，" + r.warn + " 警告，" + r.fail + " 异常");
+                });
+            } catch (Throwable t) {
+                ui.post(() -> {
+                    view.repairing = false;
+                    view.invalidate();
+                    ToastHost.show(this, "自检失败：" + t.getMessage());
+                });
+            }
+        });
+    }
+
+    @Override
+    public void repairSelf() {
+        if (view.repairing) return;
+        view.repairing = true;
+        view.invalidate();
+        bg.execute(() -> {
+            try {
+                SelfCheck.RepairResult rr = SelfCheck.repair(this);
+                SelfCheck.Result r = SelfCheck.run(this, view.report);
+                ui.post(() -> {
+                    view.selfCheck = r;
+                    view.trusted = TrustStore.entries(this);
+                    view.history = ScanHistory.list(this);
+                    view.repairing = false;
+                    view.invalidate();
+                    ToastHost.show(this, "修复完成：清理 " + GuardEngine.bytes(rr.freedBytes)
+                            + "，移除失效信任 " + rr.removedTrust + " 个，整理历史 " + rr.compactedHistory + " 条");
+                });
+            } catch (Throwable t) {
+                ui.post(() -> {
+                    view.repairing = false;
+                    view.invalidate();
+                    ToastHost.show(this, "修复失败：" + t.getMessage());
+                });
+            }
+        });
     }
 
     @Override

@@ -76,6 +76,9 @@ public final class GuardEngine {
         public int deepApps;
         public int deepFindings;
         public boolean deep;
+        public int scanMode;
+        public SelfCheck.Result selfCheck;
+        public boolean selfChecked;
         public long durationMs;
         public List<String> modules = new ArrayList<>();
         public List<RiskApp> risks = new ArrayList<>();
@@ -86,21 +89,28 @@ public final class GuardEngine {
     public GuardEngine(Context ctx) { this.ctx = ctx.getApplicationContext(); }
 
     public Report scan(Progress cb) {
-        return scan(cb, false, Collections.emptySet());
+        return scan(cb, ScanSettings.MODE_NORMAL, Collections.emptySet());
+    }
+
+    public Report scan(Progress cb, boolean deep, Set<String> trusted) {
+        return scan(cb, deep ? ScanSettings.MODE_FULL : ScanSettings.MODE_NORMAL, trusted);
     }
 
     /**
-     * @param deep    深度模式会额外读取 APK 结构、签名和哈希库
+     * @param mode    紧急 / 强力驱动普通 / 全方位防护自检
      * @param trusted 用户明确信任的包名，扫描时跳过
      */
-    public Report scan(Progress cb, boolean deep, Set<String> trusted) {
+    public Report scan(Progress cb, int mode, Set<String> trusted) {
+        boolean deep = mode == ScanSettings.MODE_FULL;
+        boolean emergency = mode == ScanSettings.MODE_EMERGENCY;
         long started = System.currentTimeMillis();
         Report r = new Report();
         r.deep = deep;
+        r.scanMode = mode;
         PackageManager pm = ctx.getPackageManager();
         List<ApplicationInfo> apps = pm.getInstalledApplications(PackageManager.GET_META_DATA);
         r.appCount = apps.size();
-        if (cb != null) cb.onProgress(4, "读取应用清单");
+        if (cb != null) cb.onProgress(4, emergency ? "紧急读取高风险项" : "读取应用清单");
 
         Set<String> accessibility = accessibilityPackages(pm);
         int total = Math.max(1, apps.size());
@@ -116,11 +126,12 @@ public final class GuardEngine {
             }
             RiskApp risk = assess(pm, ai, false, accessibility.contains(ai.packageName));
             if (risk.sensitive >= 2) r.permissionApps++;
-            if (risk.points > 0) {
+            if (risk.points > 0 && (!emergency || risk.points >= 10)) {
                 all.add(risk);
                 if (risk.points >= 10) r.sideloadApps++;
             }
-            if (cb != null && i % 12 == 0) cb.onProgress(5 + (int) (25.0 * i / total), "行为查杀 " + (i + 1) + "/" + apps.size());
+            if (cb != null && i % 12 == 0) cb.onProgress(5 + (int) (25.0 * i / total),
+                    (emergency ? "紧急筛查 " : "行为查杀 ") + (i + 1) + "/" + apps.size());
         }
         r.accessibilityApps = accessibility.size();
         r.trustedCount = trustedCount;
@@ -144,7 +155,7 @@ public final class GuardEngine {
         r.outdatedPatch = patchOld(r.patch);
 
         if (cb != null) cb.onProgress(55, "检查网络环境");
-        networkInfo(r);
+        networkInfo(r, emergency);
 
         if (cb != null) cb.onProgress(72, "计算存储占用");
         storageInfo(r);
@@ -189,6 +200,12 @@ public final class GuardEngine {
             if (cb != null) cb.onProgress(96, "汇总深度结果");
         }
 
+        if (deep) {
+            if (cb != null) cb.onProgress(97, "检查星云安全自身");
+            r.selfCheck = SelfCheck.run(ctx, r);
+            r.selfChecked = true;
+        }
+
         Collections.sort(all, (a, b) -> Integer.compare(b.points, a.points));
         r.risks = all;
         r.riskCount = all.size();
@@ -201,8 +218,18 @@ public final class GuardEngine {
         r.score -= Math.min(10, r.sideloadApps);
         r.score = Math.max(28, Math.min(100, r.score));
 
-        if (r.score >= 90) { r.title = "设备状态良好"; r.subtitle = deep ? "深度扫描未发现需要立即处理的项目" : "本地防护已就绪，没有需要立即处理的项目"; }
-        else if (r.score >= 75) { r.title = "有少量风险"; r.subtitle = "建议查看权限与网络设置"; }
+        if (emergency) {
+            if (r.risks.isEmpty()) {
+                r.title = "紧急模式未发现高风险";
+                r.subtitle = "中低风险项已折叠，可切到普通模式查看完整清单";
+            } else {
+                r.subtitle = "紧急模式只显示高风险项，建议优先处理";
+            }
+        } else if (r.score >= 90) {
+            r.title = "设备状态良好";
+            r.subtitle = deep ? "全方位防护自检完成，未发现需要立即处理的项目"
+                    : "本地防护已就绪，没有需要立即处理的项目";
+        } else if (r.score >= 75) { r.title = "有少量风险"; r.subtitle = "建议查看权限与网络设置"; }
         else if (r.score >= 60) { r.title = "需要关注"; r.subtitle = "发现多项风险，建议逐项处理"; }
         else { r.title = "风险较高"; r.subtitle = "请优先检查高风险应用与 Root 权限"; }
 
@@ -371,7 +398,9 @@ public final class GuardEngine {
         }
     }
 
-    private void networkInfo(Report r) {
+    private void networkInfo(Report r) { networkInfo(r, false); }
+
+    private void networkInfo(Report r, boolean skipLatency) {
         try {
             ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
             Network n = cm == null ? null : cm.getActiveNetwork();
@@ -401,7 +430,7 @@ public final class GuardEngine {
             }
             if (r.dns.equals("未知")) r.dns = "系统默认";
         } catch (Throwable ignored) {}
-        r.latency = latency();
+        if (!skipLatency) r.latency = latency();
     }
 
     private long latency() {

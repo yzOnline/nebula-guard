@@ -70,4 +70,21 @@ public final class ScanHistory {
     public static void clear(Context c) {
         prefs(c).edit().remove(KEY).apply();
     }
+
+    /** 去掉格式损坏的行，并返回被移除的数量。 */
+    public static int prune(Context c) {
+        String raw = prefs(c).getString(KEY, "");
+        if (raw == null || raw.length() == 0) return 0;
+        int rawLines = 0;
+        for (String line : raw.split("\n")) if (line.trim().length() > 0) rawLines++;
+        List<Entry> valid = list(c);
+        StringBuilder sb = new StringBuilder();
+        for (Entry e : valid) {
+            sb.append(e.time).append('|').append(e.score).append('|')
+                    .append(e.riskCount).append('|').append(e.appCount).append('|')
+                    .append(e.deep ? '1' : '0').append('|').append(e.durationMs).append('\n');
+        }
+        prefs(c).edit().putString(KEY, sb.toString()).apply();
+        return Math.max(0, rawLines - valid.size());
+    }
 }
