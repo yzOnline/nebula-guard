@@ -35,6 +35,8 @@ public class GuardView extends View {
         void setScreen(int screen);
         void openDeviceInfo();
         void copyDeviceInfo();
+        void runEngines();
+        void importHashLibrary();
     }
 
     public static final int HOME = 0;
@@ -46,6 +48,7 @@ public class GuardView extends View {
     public static final int JUNK = 6;
     public static final int PICKER = 7;
     public static final int DEVICE = 8;
+    public static final int ENGINE = 9;
 
     private static final int C_BG1 = 0xFFF8FBF9;
     private static final int C_BG2 = 0xFFEAF4EF;
@@ -84,6 +87,11 @@ public class GuardView extends View {
     public long lastFreed;
     public List<DeviceInspector.Section> deviceSections;
     public boolean loadingDevice;
+    public ApkScanEngine.Result apkResult;
+    public int hashCount;
+    public boolean enginesRunning;
+    public int enginePct;
+    public String engineStage = "待运行";
 
     public float scroll;
     private int contentH;
@@ -129,6 +137,7 @@ public class GuardView extends View {
         else if (screen == JUNK) drawJunk(c, w);
         else if (screen == PICKER) drawPicker(c, w);
         else if (screen == DEVICE) drawDevice(c, w);
+        else if (screen == ENGINE) drawEngine(c, w);
         c.restore();
         drawNav(c, w, h);
     }
@@ -163,6 +172,10 @@ public class GuardView extends View {
                     yy += dp(30) + dp(16) + sec.rows.size() * dp(42) + dp(14);
                 }
                 return (int) (yy + dp(40));
+            }
+            case ENGINE: {
+                int n = apkResult == null ? 0 : Math.min(5, apkResult.findings.size());
+                return (int) (dp(84) + dp(122) + dp(14) + 5 * dp(86) + dp(12) + dp(46) + dp(26) + dp(36) + (n == 0 ? 0 : n * dp(66)) + dp(40));
             }
         }
         return h;
@@ -617,6 +630,78 @@ public class GuardView extends View {
         }
     }
 
+    private void drawEngine(Canvas c, int w) {
+        float m = dp(20);
+        header(c, w, "引擎中心", "多层检测 · 全部本地执行", true);
+
+        float hy = dp(78), hh = dp(122);
+        card(c, m, hy, w - m * 2, hh, dp(22));
+        p.setColor(C_TEAL_SOFT);
+        c.drawRoundRect(new RectF(m + dp(16), hy + dp(18), m + dp(62), hy + dp(64)), dp(16), dp(16), p);
+        drawGlyph(c, "engine", m + dp(39), hy + dp(41), dp(23), C_TEAL_DARK);
+        text(c, "5 个", m + dp(76), hy + dp(42), dp(23), C_INK, true);
+        text(c, "检测引擎", m + dp(128), hy + dp(42), dp(11), C_MUTED, false);
+        String status = enginesRunning ? engineStage + " " + enginePct + "%" : "先跑引擎，再看结论";
+        textFit(c, status, m + dp(76), hy + dp(66), w - m * 2 - dp(160), dp(10), C_MUTED, false);
+        float bw = dp(122), bh = dp(40);
+        float bx = w - m - dp(14) - bw, by = hy + hh - dp(14) - bh;
+        pillFill(c, bx, by, bw, bh, enginesRunning ? C_TEAL_SOFT : C_TEAL,
+                enginesRunning ? "运行中…" : "运行全部", enginesRunning ? C_TEAL_DARK : C_WHITE, dp(12));
+        if (enginesRunning) {
+            p.setColor(0x331A8F70);
+            c.drawRoundRect(new RectF(bx, by + bh - dp(4), bx + bw * enginePct / 100f, by + bh), dp(2), dp(2), p);
+        }
+
+        float ey = hy + hh + dp(12);
+        engineCard(c, m, ey, w - m * 2, "shield", "行为启发式",
+                "权限组合 · 无障碍 · 未知来源",
+                report == null ? "待运行" : report.riskCount + " 个风险", C_TEAL, C_TEAL_SOFT);
+        engineCard(c, m, ey + dp(86), w - m * 2, "app", "APK 结构",
+                "加固壳 · 组件 · 签名 · 多 DEX",
+                apkResult == null ? "待运行" : apkResult.appCount + " 应用 / " + apkResult.suspicious + " 可疑", C_BLUE, C_BLUE_BG);
+        engineCard(c, m, ey + dp(172), w - m * 2, "key", "哈希签名",
+                "SHA-256 比对本地签名库",
+                hashCount == 0 ? "库为空 · 可导入" : hashCount + " 条" + (apkResult != null ? " / 命中 " + apkResult.hashMatches : ""), C_PURPLE, C_PURPLE_BG);
+        engineCard(c, m, ey + dp(258), w - m * 2, "root", "完整性",
+                "Root · SELinux · ADB · 安全补丁",
+                report == null ? "待运行" : (report.root ? "Root 已授权" : (report.adb ? "ADB 已开启" : "基础正常")), C_ORANGE, C_ORANGE_BG);
+        engineCard(c, m, ey + dp(344), w - m * 2, "net", "网络环境",
+                "VPN · 代理 · DNS · 连接状态",
+                report == null ? "待运行" : (report.vpn ? "VPN 已开启" : (report.proxy ? "代理已设置" : "直连")), C_BLUE, C_BLUE_BG);
+
+        float iy = ey + 5 * dp(86) + dp(10);
+        pillFill(c, m, iy, dp(132), dp(38), C_BLUE_BG, "导入哈希库", C_BLUE, dp(11));
+        text(c, "支持 MalwareBazaar / VirusShare 的 SHA-256 列表", m + dp(144), iy + dp(23), dp(9), C_MUTED, false);
+
+        float fy = iy + dp(46);
+        text(c, "最近发现", m, fy + dp(14), dp(15), C_INK, true);
+        int n = apkResult == null ? 0 : Math.min(5, apkResult.findings.size());
+        if (n == 0) {
+            card(c, m, fy + dp(22), w - m * 2, dp(42), dp(14));
+            text(c, apkResult == null ? "运行 APK 结构引擎后，这里会列出可疑应用。" : "未发现需要列出的结构风险。",
+                    m + dp(16), fy + dp(48), dp(10), C_MUTED, false);
+        } else {
+            for (int i = 0; i < n; i++) {
+                ApkScanEngine.AppFinding f = apkResult.findings.get(i);
+                float ry = fy + dp(22) + i * dp(66);
+                card(c, m, ry, w - m * 2, dp(58), dp(14));
+                textFit(c, f.label, m + dp(14), ry + dp(24), w - m * 2 - dp(72), dp(12), C_INK, true);
+                textFit(c, f.reason, m + dp(14), ry + dp(43), w - m * 2 - dp(76), dp(9), C_MUTED, false);
+                textFitRight(c, String.valueOf(f.score), w - m - dp(14), ry + dp(32), dp(32), dp(13), f.score >= 20 ? C_RED : C_ORANGE, true);
+            }
+        }
+    }
+
+    private void engineCard(Canvas c, float x, float y, float w, String glyph, String title, String desc, String status, int fg, int bg) {
+        card(c, x, y, w, dp(78), dp(16));
+        p.setColor(bg);
+        c.drawRoundRect(new RectF(x + dp(12), y + dp(15), x + dp(52), y + dp(55)), dp(13), dp(13), p);
+        drawGlyph(c, glyph, x + dp(32), y + dp(35), dp(18), fg);
+        textFit(c, title, x + dp(64), y + dp(28), w - dp(150), dp(12), C_INK, true);
+        textFit(c, desc, x + dp(64), y + dp(46), w - dp(150), dp(9), C_MUTED, false);
+        textFitRight(c, status, x + w - dp(14), y + dp(32), dp(124), dp(9), fg, true);
+    }
+
     private void drawNav(Canvas c, int w, int h) {
         int top = h - navH;
         p.setShader(null);
@@ -624,15 +709,16 @@ public class GuardView extends View {
         c.drawRect(0, top, w, h, p);
         p.setColor(0x14000000);
         c.drawRect(0, top, w, top + dp(1), p);
-        String[] labels = {"首页", "查杀", "工具", "Root"};
-        int[] icons = {0, 1, 2, 3};
-        float itemW = w / 4f;
-        for (int i = 0; i < 4; i++) {
+        String[] labels = {"首页", "查杀", "工具", "引擎", "Root"};
+        int[] icons = {0, 1, 2, 3, 4};
+        float itemW = w / 5f;
+        for (int i = 0; i < 5; i++) {
             float cx = itemW * i + itemW / 2f;
             boolean active = ((screen == HOME || screen == NETWORK || screen == PRIVACY || screen == JUNK || screen == DEVICE) && i == 0)
                     || (screen == SCAN && i == 1)
                     || ((screen == TOOLS || screen == PICKER) && i == 2)
-                    || (screen == ROOT && i == 3);
+                    || (screen == ENGINE && i == 3)
+                    || (screen == ROOT && i == 4);
             if (active) {
                 p.setColor(C_TEAL_SOFT);
                 c.drawRoundRect(new RectF(cx - dp(30), top + dp(8), cx + dp(30), top + dp(46)), dp(12), dp(12), p);
@@ -679,8 +765,8 @@ public class GuardView extends View {
     private void tap(float x, float y) {
         int w = getWidth(), h = getHeight();
         if (navHit(x, y)) {
-            int i = (int) (x / (w / 4f));
-            host.setScreen(i == 0 ? HOME : i == 1 ? SCAN : i == 2 ? TOOLS : ROOT);
+            int i = (int) (x / (w / 5f));
+            host.setScreen(i == 0 ? HOME : i == 1 ? SCAN : i == 2 ? TOOLS : i == 3 ? ENGINE : ROOT);
             if (i == 2) host.refreshTools();
             return;
         }
@@ -717,6 +803,23 @@ public class GuardView extends View {
             }
             float devY = qy + dp(92) + dp(26) + dp(14);
             if (cy > devY && cy < devY + dp(76)) { host.openDeviceInfo(); return; }
+            return;
+        }
+
+        if (screen == ENGINE) {
+            float hy = dp(78), hh = dp(122);
+            float bx = w - m - dp(14) - dp(122), by = hy + hh - dp(54);
+            if (cy > by && cy < by + dp(40) && x > bx && x < bx + dp(122)) { host.runEngines(); return; }
+            float ey = hy + hh + dp(12);
+            float iy = ey + 5 * dp(86) + dp(10);
+            if (cy > iy && cy < iy + dp(38) && x > m && x < m + dp(132)) { host.importHashLibrary(); return; }
+            if (apkResult != null && !apkResult.findings.isEmpty()) {
+                float fy = iy + dp(46) + dp(22);
+                int idx = (int) ((cy - fy) / dp(66));
+                if (cy >= fy && idx >= 0 && idx < Math.min(5, apkResult.findings.size())) {
+                    host.openAppDetails(apkResult.findings.get(idx).pkg);
+                }
+            }
             return;
         }
 
@@ -1014,6 +1117,16 @@ public class GuardView extends View {
             p.setColor(Color.WHITE);
             c.drawCircle(cx, cy + s * 0.30f, s * 0.045f, p);
             c.drawRect(cx - s * 0.10f, cy - s * 0.38f, cx + s * 0.10f, cy - s * 0.34f, p);
+        } else if ("engine".equals(type)) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(2));
+            c.drawCircle(cx, cy, s * 0.52f, p);
+            c.drawCircle(cx, cy, s * 0.28f, p);
+            c.drawCircle(cx, cy, s * 0.08f, p);
+            c.drawLine(cx - s * 0.52f, cy, cx + s * 0.52f, cy, p);
+            c.drawLine(cx, cy - s * 0.52f, cx, cy + s * 0.52f, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setStrokeWidth(0);
         } else if ("root".equals(type) || "shield".equals(type)) {
             drawShield(c, cx, cy, s * 1.5f, color);
         }
@@ -1038,6 +1151,13 @@ public class GuardView extends View {
             c.drawRoundRect(new RectF(cx + dp(2), cy - d - dp(2), cx + d + dp(2), cy - dp(2)), dp(3), dp(3), p);
             c.drawRoundRect(new RectF(cx - d - dp(2), cy + dp(2), cx - dp(2), cy + d + dp(2)), dp(3), dp(3), p);
             c.drawRoundRect(new RectF(cx + dp(2), cy + dp(2), cx + d + dp(2), cy + d + dp(2)), dp(3), dp(3), p);
+        } else if (idx == 3) {
+            p.setStyle(Paint.Style.STROKE);
+            c.drawCircle(cx, cy, dp(10), p);
+            c.drawCircle(cx, cy, dp(3), p);
+            c.drawLine(cx - dp(10), cy, cx + dp(10), cy, p);
+            c.drawLine(cx, cy - dp(10), cx, cy + dp(10), p);
+            p.setStyle(Paint.Style.FILL);
         } else {
             p.setStyle(Paint.Style.STROKE);
             c.drawCircle(cx - dp(4), cy - dp(4), dp(5), p);

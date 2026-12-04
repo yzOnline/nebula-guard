@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -12,13 +13,16 @@ import android.os.Looper;
 import android.view.View;
 import android.view.Window;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity implements GuardView.Host {
 
+    private static final int REQ_HASH = 41;
     private GuardEngine engine;
     private GuardView view;
     private ExecutorService bg;
@@ -40,6 +44,7 @@ public class MainActivity extends Activity implements GuardView.Host {
         view = new GuardView(this, this);
         setContentView(view);
 
+        view.hashCount = HashLibrary.count(this);
         refreshTools();
         runScan(GuardView.HOME, GuardView.HOME);
     }
@@ -201,6 +206,89 @@ public class MainActivity extends Activity implements GuardView.Host {
             ToastHost.show(this, "设备详情已复制到剪贴板");
         } catch (Throwable t) {
             ToastHost.show(this, "复制失败");
+        }
+    }
+
+    @Override
+    public void runEngines() {
+        if (view.enginesRunning) return;
+        view.screen = GuardView.ENGINE;
+        view.scroll = 0;
+        view.enginesRunning = true;
+        view.enginePct = 0;
+        view.engineStage = "读取签名库";
+        view.invalidate();
+
+        bg.execute(() -> {
+            try {
+                Set<String> hashes = HashLibrary.load(this);
+                ui.post(() -> view.hashCount = hashes.size());
+
+                GuardEngine.Report base = view.report;
+                if (base == null) {
+                    base = engine.scan((p, s) -> ui.post(() -> {
+                        view.enginePct = Math.min(30, 2 + p * 28 / 100);
+                        view.engineStage = s;
+                        if (view.screen == GuardView.ENGINE) view.invalidate();
+                    }));
+                    final GuardEngine.Report scanned = base;
+                    ui.post(() -> view.report = scanned);
+                }
+
+                ApkScanEngine.Result ar = ApkScanEngine.scan(this, hashes, (p, s) -> ui.post(() -> {
+                    view.enginePct = Math.min(99, 31 + p * 68 / 100);
+                    view.engineStage = s;
+                    if (view.screen == GuardView.ENGINE) view.invalidate();
+                }));
+
+                ui.post(() -> {
+                    view.apkResult = ar;
+                    view.hashCount = hashes.size();
+                    view.enginesRunning = false;
+                    view.enginePct = 100;
+                    view.engineStage = "完成";
+                    view.invalidate();
+                    ToastHost.show(this, "引擎完成：扫描 " + ar.appCount + " 个应用，发现 "
+                            + ar.suspicious + " 个结构可疑" + (ar.hashMatches > 0 ? "，" + ar.hashMatches + " 个命中哈希库" : ""));
+                });
+            } catch (Throwable t) {
+                ui.post(() -> {
+                    view.enginesRunning = false;
+                    view.enginePct = 0;
+                    view.engineStage = "失败";
+                    view.invalidate();
+                    ToastHost.show(this, "引擎运行失败：" + t.getMessage());
+                });
+            }
+        });
+    }
+
+    @Override
+    public void importHashLibrary() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("text/*");
+            startActivityForResult(i, REQ_HASH);
+        } catch (Throwable t) {
+            ToastHost.show(this, "没有可用的文件选择器");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_HASH || resultCode != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        if (uri == null) return;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new java.io.IOException("empty");
+            int added = HashLibrary.importStream(this, in);
+            view.hashCount = HashLibrary.count(this);
+            view.invalidate();
+            ToastHost.show(this, added > 0 ? "已导入 " + added + " 条 SHA-256" : "没有找到合法的 SHA-256");
+        } catch (Throwable t) {
+            ToastHost.show(this, "导入失败：" + t.getMessage());
         }
     }
 
