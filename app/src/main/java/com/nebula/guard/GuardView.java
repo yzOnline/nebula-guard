@@ -671,7 +671,8 @@ public class GuardView extends View {
 
         float iy = ey + 5 * dp(86) + dp(10);
         pillFill(c, m, iy, dp(132), dp(38), C_BLUE_BG, "导入哈希库", C_BLUE, dp(11));
-        text(c, "支持 MalwareBazaar / VirusShare 的 SHA-256 列表", m + dp(144), iy + dp(23), dp(9), C_MUTED, false);
+        textFit(c, "支持 MalwareBazaar / VirusShare 的 SHA-256 列表", m + dp(144), iy + dp(23),
+                w - m - (m + dp(144)), dp(9), C_MUTED, false);
 
         float fy = iy + dp(46);
         text(c, "最近发现", m, fy + dp(14), dp(15), C_INK, true);
