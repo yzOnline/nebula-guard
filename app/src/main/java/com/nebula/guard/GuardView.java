@@ -10,8 +10,10 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import android.graphics.Typeface;
+import android.net.TrafficStats;
 import android.os.Build;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.View;
 
 import java.util.ArrayList;
@@ -49,6 +51,7 @@ public class GuardView extends View {
     public static final int PICKER = 7;
     public static final int DEVICE = 8;
     public static final int ENGINE = 9;
+    public static final int CAPTURE = 10;
 
     private static final int C_BG1 = 0xFFF8FBF9;
     private static final int C_BG2 = 0xFFEAF4EF;
@@ -138,6 +141,7 @@ public class GuardView extends View {
         else if (screen == PICKER) drawPicker(c, w);
         else if (screen == DEVICE) drawDevice(c, w);
         else if (screen == ENGINE) drawEngine(c, w);
+        else if (screen == CAPTURE) drawCapture(c, w);
         c.restore();
         drawNav(c, w, h);
     }
@@ -176,6 +180,10 @@ public class GuardView extends View {
             case ENGINE: {
                 int n = apkResult == null ? 0 : Math.min(5, apkResult.findings.size());
                 return (int) (dp(84) + dp(122) + dp(14) + 5 * dp(86) + dp(12) + dp(46) + dp(26) + dp(36) + (n == 0 ? 0 : n * dp(66)) + dp(40));
+            }
+            case CAPTURE: {
+                int n = captureTools().size();
+                return (int) (dp(84) + dp(146) + dp(12) + dp(104) + dp(24) + dp(22) + Math.max(1, Math.min(5, n)) * dp(64) + dp(96) + dp(30));
             }
         }
         return h;
@@ -255,7 +263,7 @@ public class GuardView extends View {
         float qcy = qy + dp(14);
         float qw = (w - m * 2 - gap * 2) / 3;
         float qh = dp(92);
-        quick(c, m, qcy, qw, qh, "tool", "抓包挂载", "识别已装工具");
+        quick(c, m, qcy, qw, qh, "tool", "抓包中心", "流量审计 · 工具");
         quick(c, m + qw + gap, qcy, qw, qh, "net", "网络诊断", "DNS · 代理 · 延迟");
         quick(c, m + (qw + gap) * 2, qcy, qw, qh, "root", "Root 管理", report != null && report.root ? "已授权" : "未检测到");
 
@@ -630,6 +638,81 @@ public class GuardView extends View {
         }
     }
 
+    private void drawCapture(Canvas c, int w) {
+        float m = dp(20);
+        header(c, w, "抓包中心", "本机抓包 · 流量审计 · 不做静默上传", true);
+
+        float y = dp(78);
+        card(c, m, y, w - m * 2, dp(146), dp(22));
+        text(c, "流量审计", m + dp(18), y + dp(28), dp(15), C_INK, true);
+        text(c, "本次开机累计", w - m - dp(18), y + dp(28), dp(9), C_MUTED, false);
+        long rx = TrafficStats.getTotalRxBytes();
+        long tx = TrafficStats.getTotalTxBytes();
+        long mrx = TrafficStats.getMobileRxBytes();
+        long mtx = TrafficStats.getMobileTxBytes();
+        float c1 = m + dp(18), c2 = m + (w - m * 2) / 2f + dp(8);
+        traffic(c, "总接收", trafficText(rx), c1, y + dp(58), (w - m * 2) / 2f - dp(26), C_TEAL_DARK);
+        traffic(c, "总发送", trafficText(tx), c2, y + dp(58), (w - m * 2) / 2f - dp(26), C_BLUE);
+        traffic(c, "移动接收", trafficText(mrx), c1, y + dp(104), (w - m * 2) / 2f - dp(26), C_ORANGE);
+        traffic(c, "移动发送", trafficText(mtx), c2, y + dp(104), (w - m * 2) / 2f - dp(26), C_PURPLE);
+        p.setColor(C_BORDER);
+        c.drawRect(m + dp(18), y + dp(92), w - m - dp(18), y + dp(93), p);
+
+        float ey = y + dp(146) + dp(12);
+        card(c, m, ey, w - m * 2, dp(104), dp(18));
+        text(c, "抓包环境", m + dp(18), ey + dp(27), dp(14), C_INK, true);
+        String env = report == null ? "待检测" : (report.vpn ? "VPN 已开启" : (report.proxy ? "代理已设置" : "直连"));
+        textFitRight(c, env, w - m - dp(18), ey + dp(27), dp(130), dp(10), report != null && (report.vpn || report.proxy) ? C_ORANGE : C_TEAL_DARK, true);
+        netRow(c, m + dp(18), ey + dp(48), w - m * 2 - dp(36), "VPN", report == null ? "—" : (report.vpn ? "已开启" : "未开启"));
+        netRow(c, m + dp(18), ey + dp(66), w - m * 2 - dp(36), "系统代理", report == null ? "—" : report.proxyText);
+        text(c, "已装抓包工具 " + captureTools().size() + " 个", m + dp(18), ey + dp(96), dp(9), C_MUTED, false);
+
+        float ty = ey + dp(104) + dp(20);
+        text(c, "抓包工具", m, ty + dp(14), dp(15), C_INK, true);
+        text(c, "只做显式启动，不读取对方流量", w - m - dp(140), ty + dp(14), dp(8), C_MUTED, false);
+        List<ToolRegistry.Tool> ct = captureTools();
+        if (ct.isEmpty()) {
+            card(c, m, ty + dp(24), w - m * 2, dp(48), dp(14));
+            text(c, "未发现抓包工具，可在「工具」页手动绑定。", m + dp(14), ty + dp(54), dp(10), C_MUTED, false);
+        } else {
+            for (int i = 0; i < Math.min(5, ct.size()); i++) {
+                ToolRegistry.Tool t = ct.get(i);
+                float ry = ty + dp(24) + i * dp(64);
+                card(c, m, ry, w - m * 2, dp(56), dp(14));
+                p.setColor(C_BLUE_BG);
+                c.drawRoundRect(new RectF(m + dp(12), ry + dp(12), m + dp(46), ry + dp(46)), dp(10), dp(10), p);
+                drawGlyph(c, "net", m + dp(29), ry + dp(29), dp(15), C_BLUE);
+                textFit(c, t.label, m + dp(58), ry + dp(24), w - m * 2 - dp(132), dp(12), C_INK, true);
+                textFit(c, t.pkg, m + dp(58), ry + dp(42), w - m * 2 - dp(132), dp(8), C_MUTED, false);
+                text(c, "打开 ›", w - m - dp(58), ry + dp(32), dp(10), C_TEAL_DARK, true);
+            }
+        }
+
+        float cy = ty + dp(24) + Math.max(1, Math.min(5, ct.size())) * dp(64) + dp(12);
+        card(c, m, cy, w - m * 2, dp(86), dp(18));
+        text(c, "云端抓包", m + dp(16), cy + dp(28), dp(14), C_INK, true);
+        textFit(c, "需要你自建采集端地址与 Token；当前不做静默上传。", m + dp(16), cy + dp(50),
+                w - m * 2 - dp(96), dp(9), C_MUTED, false);
+        pill(c, w - m - dp(78), cy + dp(16), dp(62), dp(28), C_BLUE_BG, "说明", C_BLUE, dp(10));
+    }
+
+    private void traffic(Canvas c, String label, String value, float x, float y, float maxW, int color) {
+        text(c, label, x, y, dp(9), C_MUTED, false);
+        textFit(c, value, x, y + dp(26), maxW, dp(19), color, true);
+    }
+
+    private String trafficText(long v) {
+        if (v < 0) return "不支持";
+        return GuardEngine.bytes(v);
+    }
+
+    private List<ToolRegistry.Tool> captureTools() {
+        List<ToolRegistry.Tool> list = new ArrayList<>();
+        if (tools == null) return list;
+        for (ToolRegistry.Tool t : tools) if (t.installed && "抓包".equals(t.kind)) list.add(t);
+        return list;
+    }
+
     private void drawEngine(Canvas c, int w) {
         float m = dp(20);
         header(c, w, "引擎中心", "多层检测 · 全部本地执行", true);
@@ -717,7 +800,7 @@ public class GuardView extends View {
             float cx = itemW * i + itemW / 2f;
             boolean active = ((screen == HOME || screen == NETWORK || screen == PRIVACY || screen == JUNK || screen == DEVICE) && i == 0)
                     || (screen == SCAN && i == 1)
-                    || ((screen == TOOLS || screen == PICKER) && i == 2)
+                    || ((screen == TOOLS || screen == PICKER || screen == CAPTURE) && i == 2)
                     || (screen == ENGINE && i == 3)
                     || (screen == ROOT && i == 4);
             if (active) {
@@ -797,7 +880,7 @@ public class GuardView extends View {
             float qy = gridY + th * 2 + gap + dp(30) + dp(14);
             float qw = (w - m * 2 - gap * 2) / 3;
             if (cy > qy && cy < qy + dp(92)) {
-                if (x < m + qw) host.setScreen(TOOLS);
+                if (x < m + qw) host.setScreen(CAPTURE);
                 else if (x < m + (qw + gap) * 2) host.setScreen(NETWORK);
                 else host.setScreen(ROOT);
                 return;
@@ -820,6 +903,22 @@ public class GuardView extends View {
                 if (cy >= fy && idx >= 0 && idx < Math.min(5, apkResult.findings.size())) {
                     host.openAppDetails(apkResult.findings.get(idx).pkg);
                 }
+            }
+            return;
+        }
+
+        if (screen == CAPTURE) {
+            float ty = dp(360);
+            List<ToolRegistry.Tool> ct = captureTools();
+            float ly = ty + dp(24);
+            int idx = (int) ((cy - ly) / dp(64));
+            if (!ct.isEmpty() && cy >= ly && idx >= 0 && idx < Math.min(5, ct.size())) {
+                host.launchTool(ct.get(idx));
+                return;
+            }
+            float chy = ty + dp(24) + Math.max(1, Math.min(5, ct.size())) * dp(64) + dp(12);
+            if (cy > chy + dp(12) && cy < chy + dp(46) && x > w - m - dp(86)) {
+                host.toast("云端抓包需要你先提供自建采集端地址与 Token；当前版本不做静默上传");
             }
             return;
         }

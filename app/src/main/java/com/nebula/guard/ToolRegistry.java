@@ -40,6 +40,7 @@ public final class ToolRegistry {
             {"HttpCanary 高级版", "com.guoshi.httpcanary.premium", "抓包"},
             {"ProxyPin", "com.penguinteam.proxypin", "抓包"},
             {"Reqable", "com.reqable.android", "抓包"},
+            {"PCAPdroid", "com.emanuelef.remote_capture", "抓包"},
             {"NetKeeper", "com.minhui.networkcapture", "抓包"},
             {"Shizuku", "moe.shizuku.privileged.api", "ADB"},
             {"Scene", "com.omarea.vtools", "Root"},
