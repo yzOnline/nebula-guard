@@ -16,7 +16,9 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -36,6 +38,8 @@ public final class ApkScanEngine {
         public int targetSdk;
         public int exported;
         public boolean hashHit;
+        public int baseScore;
+        public String baseReason;
     }
 
     public static final class Result {
@@ -60,6 +64,8 @@ public final class ApkScanEngine {
     };
 
     private ApkScanEngine() {}
+
+    private static final Map<String, AppFinding> CACHE = new ConcurrentHashMap<>();
 
     public static Result scan(Context ctx, Set<String> hashLibrary, Progress cb) {
         Result r = new Result();
@@ -99,6 +105,15 @@ public final class ApkScanEngine {
         }
         PackageInfo pi;
         try { pi = pm.getPackageInfo(ai.packageName, flags); } catch (Throwable t) { return null; }
+
+        String cacheKey = ai.packageName + ":" + pi.lastUpdateTime + ":" + pi.versionCode
+                + ":" + new File(ai.sourceDir).length();
+        AppFinding cached = CACHE.get(cacheKey);
+        if (cached != null) {
+            AppFinding cf = copy(cached);
+            applyHash(cf, hashes);
+            return cf;
+        }
 
         List<String> reasons = new ArrayList<>();
         int score = 0;
@@ -144,6 +159,8 @@ public final class ApkScanEngine {
         f.certSha = certSha(pi);
         if (f.certSha == null) { score += 4; reasons.add("未读取到签名"); }
 
+        f.baseScore = score;
+        f.baseReason = join(reasons);
         f.sha256 = sha256(new File(ai.sourceDir));
         if (f.sha256 != null && hashes != null && hashes.contains(f.sha256.toLowerCase(Locale.ROOT))) {
             score += 30;
@@ -153,6 +170,34 @@ public final class ApkScanEngine {
 
         f.score = score;
         f.reason = join(reasons);
+        if (CACHE.size() > 3000) CACHE.clear();
+        CACHE.put(cacheKey, copy(f));
+        return f;
+    }
+
+    private static void applyHash(AppFinding f, Set<String> hashes) {
+        boolean hit = f.sha256 != null && hashes != null
+                && hashes.contains(f.sha256.toLowerCase(Locale.ROOT));
+        f.hashHit = hit;
+        String base = f.baseReason == null ? "" : f.baseReason;
+        f.reason = hit ? (base.length() == 0 ? "命中本地哈希库" : base + " · 命中本地哈希库") : base;
+        f.score = f.baseScore + (hit ? 30 : 0);
+    }
+
+    private static AppFinding copy(AppFinding s) {
+        AppFinding f = new AppFinding();
+        f.label = s.label;
+        f.pkg = s.pkg;
+        f.score = s.score;
+        f.reason = s.reason;
+        f.sha256 = s.sha256;
+        f.certSha = s.certSha;
+        f.packer = s.packer;
+        f.targetSdk = s.targetSdk;
+        f.exported = s.exported;
+        f.hashHit = s.hashHit;
+        f.baseScore = s.baseScore;
+        f.baseReason = s.baseReason;
         return f;
     }
 

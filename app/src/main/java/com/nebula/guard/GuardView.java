@@ -16,7 +16,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.View;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
@@ -39,6 +41,11 @@ public class GuardView extends View {
         void copyDeviceInfo();
         void runEngines();
         void importHashLibrary();
+        void trustApp(String pkg, String label);
+        void untrustApp(String pkg);
+        void clearHistory();
+        void setDeepScan(boolean deep);
+        void setAutoScan(boolean auto);
     }
 
     public static final int HOME = 0;
@@ -52,6 +59,9 @@ public class GuardView extends View {
     public static final int DEVICE = 8;
     public static final int ENGINE = 9;
     public static final int CAPTURE = 10;
+    public static final int SETTINGS = 11;
+    public static final int TRUST = 12;
+    public static final int HISTORY = 13;
 
     private static final int C_BG1 = 0xFFF8FBF9;
     private static final int C_BG2 = 0xFFEAF4EF;
@@ -95,6 +105,10 @@ public class GuardView extends View {
     public boolean enginesRunning;
     public int enginePct;
     public String engineStage = "待运行";
+    public boolean deepScan;
+    public boolean autoScan = true;
+    public List<TrustStore.Entry> trusted = new ArrayList<>();
+    public List<ScanHistory.Entry> history = new ArrayList<>();
 
     public float scroll;
     private int contentH;
@@ -142,6 +156,9 @@ public class GuardView extends View {
         else if (screen == DEVICE) drawDevice(c, w);
         else if (screen == ENGINE) drawEngine(c, w);
         else if (screen == CAPTURE) drawCapture(c, w);
+        else if (screen == SETTINGS) drawSettings(c, w);
+        else if (screen == TRUST) drawTrust(c, w);
+        else if (screen == HISTORY) drawHistory(c, w);
         c.restore();
         drawNav(c, w, h);
     }
@@ -185,6 +202,9 @@ public class GuardView extends View {
                 int n = captureTools().size();
                 return (int) (dp(84) + dp(146) + dp(12) + dp(104) + dp(24) + dp(22) + Math.max(1, Math.min(5, n)) * dp(64) + dp(96) + dp(30));
             }
+            case SETTINGS: return (int) (dp(90) + dp(196) + dp(14) + dp(196) + dp(14) + dp(112) + dp(40));
+            case TRUST: return (int) (dp(92) + dp(54) + Math.max(1, trusted.size()) * dp(74) + dp(40));
+            case HISTORY: return (int) (dp(92) + dp(42) + Math.max(1, history.size()) * dp(80) + dp(40));
         }
         return h;
     }
@@ -310,6 +330,7 @@ public class GuardView extends View {
     private void drawScan(Canvas c, int w) {
         header(c, w, "本地查杀", "只在本机分析，不上传应用清单", true);
         float m = dp(20);
+        text(c, "设置", w - m - dp(38), dp(40), dp(11), C_TEAL_DARK, true);
         float y = dp(90);
         card(c, m, y, w - m * 2, dp(276), dp(24));
 
@@ -347,12 +368,14 @@ public class GuardView extends View {
 
         float by = y + dp(196);
         pillFill(c, m + dp(18), by, w - m * 2 - dp(36), dp(42), C_TEAL, scanning ? "体检中…" : "重新体检", C_WHITE, dp(13));
-        textCenter(c, "结果仅代表本地启发式判断，不等同于病毒库扫描", w / 2f, y + dp(258), dp(9), C_MUTED, false);
+        String mode = deepScan ? "深度模式 · 读取 APK" : "快速模式 · 只读清单";
+        textCenter(c, mode + " · 已信任 " + trusted.size() + " 个", w / 2f, y + dp(258), dp(9),
+                deepScan ? C_TEAL_DARK : C_MUTED, deepScan);
 
         // list
         float ly = y + dp(276) + dp(30);
         text(c, report.risks.isEmpty() ? "未发现可疑应用" : "可疑应用 · " + report.risks.size(), m, ly, dp(16), C_INK, true);
-        text(c, "点按查看系统详情", w - m - dp(96), ly, dp(10), C_MUTED, false);
+        text(c, "点按详情 · 右侧信任", w - m - dp(100), ly, dp(10), C_MUTED, false);
         if (report.risks.isEmpty()) {
             float ey = ly + dp(16);
             card(c, m, ey, w - m * 2, dp(70), dp(18));
@@ -367,10 +390,114 @@ public class GuardView extends View {
             p.setColor(ra.points >= 10 ? C_RED_BG : C_ORANGE_BG);
             c.drawRoundRect(new RectF(ix, iy - dp(17), ix + dp(34), iy + dp(17)), dp(10), dp(10), p);
             drawGlyph(c, "app", ix + dp(17), iy, dp(16), ra.points >= 10 ? C_RED : C_ORANGE);
-            textFit(c, ra.label, ix + dp(44), ry + dp(26), w - m * 2 - dp(120), dp(12), C_INK, true);
-            textFit(c, ra.reason, ix + dp(44), ry + dp(45), w - m * 2 - dp(86), dp(10), C_MUTED, false);
-            textFitRight(c, "+" + ra.points, w - m - dp(12), ry + dp(38), dp(40), dp(11), ra.points >= 10 ? C_RED : C_ORANGE, true);
+            textFit(c, ra.label, ix + dp(44), ry + dp(26), w - m * 2 - dp(112), dp(12), C_INK, true);
+            textFit(c, ra.reason, ix + dp(44), ry + dp(45), w - m * 2 - dp(124), dp(10), C_MUTED, false);
+            textFitRight(c, "+" + ra.points, w - m - dp(12), ry + dp(22), dp(44), dp(11), ra.points >= 10 ? C_RED : C_ORANGE, true);
+            pill(c, w - m - dp(54), ry + dp(36), dp(42), dp(22), C_TEAL_SOFT, "信任", C_TEAL_DARK, dp(9));
         }
+    }
+
+    private void drawSettings(Canvas c, int w) {
+        header(c, w, "扫描设置", "模式、自动体检与可信应用", true);
+        float m = dp(20), y = dp(90);
+        card(c, m, y, w - m * 2, dp(196), dp(24));
+        text(c, "扫描模式", m + dp(16), y + dp(30), dp(14), C_INK, true);
+        drawWrap(c, "快速模式只读取应用清单与权限，速度快；深度模式会额外读取 APK 结构、签名和本地哈希库。", m + dp(16), y + dp(48), w - m * 2 - dp(32), dp(9), 2, C_MUTED, dp(14));
+        float pw = (w - m * 2 - dp(48)) / 2;
+        float my = y + dp(92);
+        if (deepScan) {
+            pill(c, m + dp(16), my, pw, dp(42), C_BG1, "快速", C_INK, dp(11));
+            pillFill(c, m + dp(16) + pw + dp(16), my, pw, dp(42), C_TEAL, "深度", C_WHITE, dp(11));
+        } else {
+            pillFill(c, m + dp(16), my, pw, dp(42), C_TEAL, "快速", C_WHITE, dp(11));
+            pill(c, m + dp(16) + pw + dp(16), my, pw, dp(42), C_BG1, "深度", C_INK, dp(11));
+        }
+        text(c, deepScan ? "当前：深度模式，耗时更长" : "当前：快速模式，适合日常体检",
+                m + dp(16), my + dp(66), dp(9), deepScan ? C_TEAL_DARK : C_MUTED, false);
+
+        float y2 = y + dp(210);
+        card(c, m, y2, w - m * 2, dp(196), dp(22));
+        text(c, "启动时自动体检", m + dp(16), y2 + dp(32), dp(12), C_INK, true);
+        text(c, "打开应用后自动运行一次", m + dp(16), y2 + dp(51), dp(9), C_MUTED, false);
+        toggle(c, w - m - dp(60), y2 + dp(24), autoScan);
+        p.setColor(C_BORDER);
+        c.drawRect(m + dp(16), y2 + dp(68), w - m - dp(16), y2 + dp(69), p);
+
+        text(c, "可信应用", m + dp(16), y2 + dp(91), dp(12), C_INK, true);
+        text(c, trusted.isEmpty() ? "未添加，扫描会检查全部应用" : "已信任 " + trusted.size() + " 个，扫描时跳过",
+                m + dp(16), y2 + dp(108), dp(9), C_MUTED, false);
+        text(c, "管理 ›", w - m - dp(56), y2 + dp(96), dp(10), C_TEAL_DARK, true);
+
+        p.setColor(C_BORDER);
+        c.drawRect(m + dp(16), y2 + dp(124), w - m - dp(16), y2 + dp(125), p);
+        text(c, "扫描历史", m + dp(16), y2 + dp(147), dp(12), C_INK, true);
+        text(c, history.isEmpty() ? "暂无记录" : "最近 " + history.size() + " 次记录", m + dp(16), y2 + dp(164), dp(9), C_MUTED, false);
+        text(c, "查看 ›", w - m - dp(56), y2 + dp(152), dp(10), C_TEAL_DARK, true);
+
+        float y3 = y2 + dp(210);
+        card(c, m, y3, w - m * 2, dp(112), dp(20));
+        text(c, "说明", m + dp(16), y3 + dp(28), dp(12), C_INK, true);
+        drawWrap(c, "扫描只在本机完成，不上传应用清单。深度结果仍是启发式判断，不等于病毒库结论；可疑应用建议查看系统详情后再决定是否信任。",
+                m + dp(16), y3 + dp(44), w - m * 2 - dp(32), dp(9), 3, C_MUTED, dp(14));
+    }
+
+    private void drawTrust(Canvas c, int w) {
+        header(c, w, "可信应用", "被信任的应用不参与风险评分", true);
+        float m = dp(20), y = dp(90);
+        if (trusted.isEmpty()) {
+            card(c, m, y, w - m * 2, dp(86), dp(18));
+            text(c, "暂无可信应用", m + dp(16), y + dp(34), dp(13), C_INK, true);
+            text(c, "在查杀结果右侧点「信任」即可添加", m + dp(16), y + dp(54), dp(9), C_MUTED, false);
+            return;
+        }
+        float ly = y + dp(54);
+        for (int i = 0; i < trusted.size(); i++) {
+            TrustStore.Entry e = trusted.get(i);
+            float ry = ly + i * dp(74);
+            card(c, m, ry, w - m * 2, dp(66), dp(16));
+            float ix = m + dp(14), iy = ry + dp(33);
+            p.setColor(C_PURPLE_BG);
+            c.drawRoundRect(new RectF(ix, iy - dp(17), ix + dp(34), iy + dp(17)), dp(10), dp(10), p);
+            drawGlyph(c, "lock", ix + dp(17), iy, dp(15), C_PURPLE);
+            textFit(c, e.label, ix + dp(44), ry + dp(26), w - m * 2 - dp(114), dp(12), C_INK, true);
+            textFit(c, e.pkg, ix + dp(44), ry + dp(45), w - m * 2 - dp(114), dp(9), C_MUTED, false);
+            pill(c, w - m - dp(56), ry + dp(22), dp(44), dp(22), C_RED_BG, "移除", C_RED, dp(9));
+        }
+    }
+
+    private void drawHistory(Canvas c, int w) {
+        header(c, w, "扫描历史", "最近 8 次本机体检，只保存在本机", true);
+        float m = dp(20);
+        text(c, "清空", w - m - dp(36), dp(40), dp(11), C_RED, true);
+        float y = dp(90);
+        if (history.isEmpty()) {
+            card(c, m, y, w - m * 2, dp(86), dp(18));
+            text(c, "暂无扫描记录", m + dp(16), y + dp(34), dp(13), C_INK, true);
+            text(c, "完成一次体检后会自动记录在这里", m + dp(16), y + dp(54), dp(9), C_MUTED, false);
+            return;
+        }
+        float ly = y + dp(42);
+        SimpleDateFormat fmt = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
+        for (int i = 0; i < history.size(); i++) {
+            ScanHistory.Entry e = history.get(i);
+            float ry = ly + i * dp(80);
+            card(c, m, ry, w - m * 2, dp(72), dp(17));
+            int col = e.score >= 80 ? C_TEAL : (e.score >= 60 ? C_ORANGE : C_RED);
+            drawScoreRing(c, m + dp(36), ry + dp(36), dp(19), e.score, col);
+            textCenter(c, String.valueOf(e.score), m + dp(36), ry + dp(40), dp(11), C_INK, true);
+            text(c, fmt.format(new Date(e.time)), m + dp(68), ry + dp(27), dp(11), C_INK, true);
+            text(c, "风险 " + e.riskCount + " · 应用 " + e.appCount + " · " + (e.deep ? "深度" : "快速"),
+                    m + dp(68), ry + dp(46), dp(9), e.riskCount > 0 ? C_ORANGE : C_MUTED, false);
+            textFitRight(c, e.durationMs > 0 ? String.format(Locale.CHINA, "%.1fs", e.durationMs / 1000f) : "—",
+                    w - m - dp(12), ry + dp(38), dp(46), dp(9), C_MUTED, false);
+        }
+    }
+
+    private void toggle(Canvas c, float x, float y, boolean on) {
+        p.setColor(on ? C_TEAL : C_BORDER);
+        c.drawRoundRect(new RectF(x, y, x + dp(44), y + dp(24)), dp(12), dp(12), p);
+        p.setColor(C_WHITE);
+        c.drawCircle(x + (on ? dp(32) : dp(12)), y + dp(12), dp(8), p);
     }
 
     private void drawTools(Canvas c, int w) {
@@ -800,6 +927,7 @@ public class GuardView extends View {
             float cx = itemW * i + itemW / 2f;
             boolean active = ((screen == HOME || screen == NETWORK || screen == PRIVACY || screen == JUNK || screen == DEVICE) && i == 0)
                     || (screen == SCAN && i == 1)
+                    || ((screen == SCAN || screen == SETTINGS || screen == TRUST || screen == HISTORY) && i == 1)
                     || ((screen == TOOLS || screen == PICKER || screen == CAPTURE) && i == 2)
                     || (screen == ENGINE && i == 3)
                     || (screen == ROOT && i == 4);
@@ -858,6 +986,46 @@ public class GuardView extends View {
 
         float cy = y + scroll;
         float m = dp(20);
+
+        if (screen == SCAN && y < dp(56) && x > w - m - dp(74)) {
+            host.setScreen(SETTINGS);
+            return;
+        }
+
+        if (screen == SETTINGS) {
+            float y1 = dp(90) + dp(92);
+            float pw = (w - m * 2 - dp(48)) / 2;
+            if (cy > y1 && cy < y1 + dp(42)) {
+                if (x < m + dp(16) + pw) host.setDeepScan(false);
+                else host.setDeepScan(true);
+                return;
+            }
+            float y2 = dp(90) + dp(210);
+            if (cy > y2 + dp(16) && cy < y2 + dp(58) && x > w - m - dp(80)) {
+                host.setAutoScan(!autoScan);
+                return;
+            }
+            if (cy > y2 + dp(80) && cy < y2 + dp(124)) { host.setScreen(TRUST); return; }
+            if (cy > y2 + dp(126) && cy < y2 + dp(174)) { host.setScreen(HISTORY); return; }
+            return;
+        }
+
+        if (screen == TRUST) {
+            float ly = dp(90) + dp(54);
+            int idx = (int) ((cy - ly) / dp(74));
+            if (cy >= ly && idx >= 0 && idx < trusted.size()
+                    && x > w - m - dp(66) && cy > ly + idx * dp(74) + dp(14)
+                    && cy < ly + idx * dp(74) + dp(52)) {
+                host.untrustApp(trusted.get(idx).pkg);
+            }
+            return;
+        }
+
+        if (screen == HISTORY) {
+            if (y < dp(56) && x > w - m - dp(70)) host.clearHistory();
+            return;
+        }
+
         if (screen == HOME) {
             float heroY = dp(84), heroH = dp(228);
             if (x > m && x < w - m && cy > heroY && cy < heroY + heroH) {
@@ -930,7 +1098,13 @@ public class GuardView extends View {
                 float ly = sy + dp(276) + dp(30) + dp(16);
                 int idx = (int) ((cy - ly) / dp(74));
                 if (idx >= 0 && idx < report.risks.size() && cy >= ly) {
-                    host.openAppDetails(report.risks.get(idx).pkg);
+                    GuardEngine.RiskApp ra = report.risks.get(idx);
+                    float ry = ly + idx * dp(74);
+                    if (x > w - m - dp(64) && cy > ry + dp(34) && cy < ry + dp(60)) {
+                        host.trustApp(ra.pkg, ra.label);
+                    } else {
+                        host.openAppDetails(ra.pkg);
+                    }
                 }
             }
             return;
@@ -1015,13 +1189,14 @@ public class GuardView extends View {
 
     public boolean goBack() {
         if (screen == HOME || screen == SCAN || screen == TOOLS || screen == ROOT) return false;
-        if (screen == PICKER) host.setScreen(TOOLS);
-        else host.setScreen(HOME);
+        goBackTo();
         return true;
     }
 
     private void goBackTo() {
         if (screen == PICKER) host.setScreen(TOOLS);
+        else if (screen == TRUST || screen == HISTORY) host.setScreen(SETTINGS);
+        else if (screen == SETTINGS) host.setScreen(SCAN);
         else host.setScreen(HOME);
     }
 

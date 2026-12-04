@@ -23,10 +23,13 @@ import java.net.Socket;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** 本地体检、行为查杀、Root 状态与网络信息。全部在本机完成，不上传数据。 */
@@ -40,6 +43,7 @@ public final class GuardEngine {
         public int points;
         public String reason;
         public boolean system;
+        public int sensitive;
     }
 
     public static final class Report {
@@ -68,6 +72,11 @@ public final class GuardEngine {
         public long totalBytes;
         public long freeBytes;
         public String patch = "未知";
+        public int trustedCount;
+        public int deepApps;
+        public int deepFindings;
+        public boolean deep;
+        public long durationMs;
         public List<String> modules = new ArrayList<>();
         public List<RiskApp> risks = new ArrayList<>();
     }
@@ -77,7 +86,17 @@ public final class GuardEngine {
     public GuardEngine(Context ctx) { this.ctx = ctx.getApplicationContext(); }
 
     public Report scan(Progress cb) {
+        return scan(cb, false, Collections.emptySet());
+    }
+
+    /**
+     * @param deep    深度模式会额外读取 APK 结构、签名和哈希库
+     * @param trusted 用户明确信任的包名，扫描时跳过
+     */
+    public Report scan(Progress cb, boolean deep, Set<String> trusted) {
+        long started = System.currentTimeMillis();
         Report r = new Report();
+        r.deep = deep;
         PackageManager pm = ctx.getPackageManager();
         List<ApplicationInfo> apps = pm.getInstalledApplications(PackageManager.GET_META_DATA);
         r.appCount = apps.size();
@@ -86,19 +105,25 @@ public final class GuardEngine {
         Set<String> accessibility = accessibilityPackages(pm);
         int total = Math.max(1, apps.size());
         List<RiskApp> all = new ArrayList<>();
+        int trustedCount = 0;
         for (int i = 0; i < apps.size(); i++) {
             ApplicationInfo ai = apps.get(i);
             boolean system = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
             if (system) continue;
-            RiskApp risk = assess(pm, ai, false, accessibility.contains(ai.packageName));
-            if (risk != null) {
-                all.add(risk);
-                if (!system && risk.points >= 10) r.sideloadApps++;
+            if (trusted != null && trusted.contains(ai.packageName)) {
+                trustedCount++;
+                continue;
             }
-            if (!system && hasDangerousPermission(pm, ai.packageName)) r.permissionApps++;
+            RiskApp risk = assess(pm, ai, false, accessibility.contains(ai.packageName));
+            if (risk.sensitive >= 2) r.permissionApps++;
+            if (risk.points > 0) {
+                all.add(risk);
+                if (risk.points >= 10) r.sideloadApps++;
+            }
             if (cb != null && i % 12 == 0) cb.onProgress(5 + (int) (25.0 * i / total), "行为查杀 " + (i + 1) + "/" + apps.size());
         }
         r.accessibilityApps = accessibility.size();
+        r.trustedCount = trustedCount;
         r.risks = all;
         r.riskCount = all.size();
         if (cb != null) cb.onProgress(32, "检查 Root 与系统状态");
@@ -124,6 +149,50 @@ public final class GuardEngine {
         if (cb != null) cb.onProgress(72, "计算存储占用");
         storageInfo(r);
 
+        if (deep) {
+            if (cb != null) cb.onProgress(76, "读取本地哈希库");
+            Set<String> hashes = Collections.emptySet();
+            try { hashes = HashLibrary.load(ctx); } catch (Throwable ignored) {}
+            if (cb != null) cb.onProgress(78, "深度扫描 APK 结构");
+            ApkScanEngine.Result ar = ApkScanEngine.scan(ctx, hashes, (p, s) -> {
+                if (cb != null) cb.onProgress(78 + Math.min(17, p * 17 / 100), s);
+            });
+            r.deepApps = ar.appCount;
+            Map<String, RiskApp> byPkg = new HashMap<>();
+            for (RiskApp ra : all) byPkg.put(ra.pkg, ra);
+            int added = 0;
+            for (ApkScanEngine.AppFinding f : ar.findings) {
+                if (trusted != null && trusted.contains(f.pkg)) continue;
+                RiskApp old = byPkg.get(f.pkg);
+                if (old != null) {
+                    old.points = Math.max(old.points, Math.min(30, f.score));
+                    if (f.reason != null && f.reason.length() > 0
+                            && !old.reason.contains(f.reason)) {
+                        old.reason = old.reason.length() == 0 ? "深度：" + f.reason
+                                : old.reason + " · 深度：" + f.reason;
+                    }
+                } else {
+                    RiskApp ra = new RiskApp();
+                    ra.label = f.label;
+                    ra.pkg = f.pkg;
+                    ra.points = Math.min(30, Math.max(8, f.score));
+                    ra.reason = "深度：" + (f.reason == null ? "APK 结构异常" : f.reason);
+                    ra.system = false;
+                    all.add(ra);
+                    byPkg.put(ra.pkg, ra);
+                    added++;
+                }
+            }
+            r.deepFindings = added;
+            r.trustedCount = trustedCount;
+            r.riskCount = all.size();
+            if (cb != null) cb.onProgress(96, "汇总深度结果");
+        }
+
+        Collections.sort(all, (a, b) -> Integer.compare(b.points, a.points));
+        r.risks = all;
+        r.riskCount = all.size();
+
         if (r.root) r.score -= 6;
         if (r.adb) r.score -= 4;
         if (r.developer) r.score -= 2;
@@ -132,11 +201,12 @@ public final class GuardEngine {
         r.score -= Math.min(10, r.sideloadApps);
         r.score = Math.max(28, Math.min(100, r.score));
 
-        if (r.score >= 90) { r.title = "设备状态良好"; r.subtitle = "本地防护已就绪，没有需要立即处理的项目"; }
+        if (r.score >= 90) { r.title = "设备状态良好"; r.subtitle = deep ? "深度扫描未发现需要立即处理的项目" : "本地防护已就绪，没有需要立即处理的项目"; }
         else if (r.score >= 75) { r.title = "有少量风险"; r.subtitle = "建议查看权限与网络设置"; }
         else if (r.score >= 60) { r.title = "需要关注"; r.subtitle = "发现多项风险，建议逐项处理"; }
         else { r.title = "风险较高"; r.subtitle = "请优先检查高风险应用与 Root 权限"; }
 
+        r.durationMs = System.currentTimeMillis() - started;
         if (cb != null) cb.onProgress(100, "体检完成");
         return r;
     }
@@ -170,6 +240,7 @@ public final class GuardEngine {
         } catch (Throwable ignored) {}
 
         boolean installPkgs = false, overlay = false, sms = false, allFiles = false;
+        int high = 0;
         try {
             PackageInfo pi = pm.getPackageInfo(ai.packageName, PackageManager.GET_PERMISSIONS);
             if (pi.requestedPermissions != null) {
@@ -181,7 +252,6 @@ public final class GuardEngine {
                         "android.permission.READ_CALL_LOG", "android.permission.MANAGE_EXTERNAL_STORAGE",
                         "android.permission.REQUEST_INSTALL_PACKAGES",
                         "android.permission.SYSTEM_ALERT_WINDOW"));
-                int high = 0;
                 for (String perm : pi.requestedPermissions) {
                     if (dangerous.contains(perm)) high++;
                     if (perm.endsWith("REQUEST_INSTALL_PACKAGES")) installPkgs = true;
@@ -196,13 +266,13 @@ public final class GuardEngine {
                 }
             }
         } catch (Throwable ignored) {}
+        r.sensitive = high;
 
         if (unknownInstaller && (installPkgs || overlay || sms)) {
             r.points += 4;
             reasons.add("来源未知 + 高风险权限");
         }
 
-        if (r.points == 0) return null;
         r.reason = join(reasons);
         return r;
     }
@@ -225,19 +295,6 @@ public final class GuardEngine {
             }
         } catch (Throwable ignored) {}
         return set;
-    }
-
-    private boolean hasDangerousPermission(PackageManager pm, String pkg) {
-        try {
-            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS);
-            if (pi.requestedPermissions == null) return false;
-            int n = 0;
-            for (String p : pi.requestedPermissions) {
-                if (p.contains("CAMERA") || p.contains("RECORD_AUDIO") || p.contains("LOCATION")
-                        || p.contains("CONTACTS") || p.contains("SMS") || p.contains("CALL_PHONE")) n++;
-            }
-            return n >= 2;
-        } catch (Throwable ignored) { return false; }
     }
 
     private static final class RootInfo {

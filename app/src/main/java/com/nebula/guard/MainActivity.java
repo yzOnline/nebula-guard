@@ -44,9 +44,17 @@ public class MainActivity extends Activity implements GuardView.Host {
         view = new GuardView(this, this);
         setContentView(view);
 
+        view.deepScan = ScanSettings.deep(this);
+        view.autoScan = ScanSettings.auto(this);
+        view.trusted = TrustStore.entries(this);
+        view.history = ScanHistory.list(this);
         view.hashCount = HashLibrary.count(this);
         refreshTools();
-        runScan(GuardView.HOME, GuardView.HOME);
+        if (view.autoScan) runScan(GuardView.HOME, GuardView.HOME, true);
+        else {
+            view.scanStage = "待体检";
+            view.invalidate();
+        }
     }
 
     @Override
@@ -68,26 +76,45 @@ public class MainActivity extends Activity implements GuardView.Host {
             view.invalidate();
             return;
         }
-        runScan(GuardView.SCAN, GuardView.SCAN);
+        runScan(GuardView.SCAN, GuardView.SCAN, true);
     }
 
-    private void runScan(int duringScreen, int afterScreen) {
+    private void runScan(int duringScreen, int afterScreen, boolean recordHistory) {
         if (view.scanning) return;
+        final boolean deep = view.deepScan;
+        final Set<String> trusted = TrustStore.packages(this);
         view.scanning = true;
         view.scanPct = 0;
-        view.scanStage = "准备体检";
+        view.scanStage = deep ? "准备深度体检" : "准备体检";
         view.screen = duringScreen;
         view.scroll = 0;
         view.invalidate();
         bg.execute(() -> {
-            GuardEngine.Report r = engine.scan((percent, stage) -> ui.post(() -> {
-                view.scanPct = percent;
-                view.scanStage = stage;
-                if (view.screen == GuardView.SCAN) view.invalidate();
-            }));
+            GuardEngine.Report r;
+            try {
+                r = engine.scan((percent, stage) -> ui.post(() -> {
+                    view.scanPct = percent;
+                    view.scanStage = stage;
+                    if (view.screen == GuardView.SCAN) view.invalidate();
+                }), deep, trusted);
+            } catch (Throwable t) {
+                ui.post(() -> {
+                    view.scanning = false;
+                    view.scanStage = "体检失败";
+                    view.invalidate();
+                    ToastHost.show(this, "体检失败：" + t.getMessage());
+                });
+                return;
+            }
+            final GuardEngine.Report scanned = r;
             ui.post(() -> {
-                view.report = r;
+                view.report = scanned;
                 view.scanning = false;
+                if (recordHistory) {
+                    ScanHistory.add(this, scanned, deep);
+                    view.history = ScanHistory.list(this);
+                }
+                view.trusted = TrustStore.entries(this);
                 if (view.screen == duringScreen) {
                     view.screen = afterScreen;
                     view.scroll = 0;
@@ -176,7 +203,7 @@ public class MainActivity extends Activity implements GuardView.Host {
     public void toast(String text) { ToastHost.show(this, text); }
 
     @Override
-    public void refreshNetwork() { runScan(GuardView.SCAN, GuardView.NETWORK); }
+    public void refreshNetwork() { runScan(GuardView.SCAN, GuardView.NETWORK, false); }
 
     @Override
     public void openDeviceInfo() {
@@ -230,7 +257,7 @@ public class MainActivity extends Activity implements GuardView.Host {
                         view.enginePct = Math.min(30, 2 + p * 28 / 100);
                         view.engineStage = s;
                         if (view.screen == GuardView.ENGINE) view.invalidate();
-                    }));
+                    }), false, TrustStore.packages(this));
                     final GuardEngine.Report scanned = base;
                     ui.post(() -> view.report = scanned);
                 }
@@ -290,6 +317,55 @@ public class MainActivity extends Activity implements GuardView.Host {
         } catch (Throwable t) {
             ToastHost.show(this, "导入失败：" + t.getMessage());
         }
+    }
+
+    @Override
+    public void trustApp(String pkg, String label) {
+        TrustStore.trust(this, pkg, label);
+        view.trusted = TrustStore.entries(this);
+        if (view.report != null) {
+            for (int i = view.report.risks.size() - 1; i >= 0; i--) {
+                if (pkg.equals(view.report.risks.get(i).pkg)) view.report.risks.remove(i);
+            }
+            view.report.riskCount = view.report.risks.size();
+            view.report.trustedCount = view.trusted.size();
+            view.report.score = Math.min(100, view.report.score + 3);
+        }
+        ToastHost.show(this, "已信任 " + label + "，后续扫描会跳过");
+        view.invalidate();
+    }
+
+    @Override
+    public void untrustApp(String pkg) {
+        TrustStore.untrust(this, pkg);
+        view.trusted = TrustStore.entries(this);
+        if (view.report != null) view.report.trustedCount = view.trusted.size();
+        ToastHost.show(this, "已取消信任，下次体检会重新检查");
+        view.invalidate();
+    }
+
+    @Override
+    public void clearHistory() {
+        ScanHistory.clear(this);
+        view.history = new java.util.ArrayList<>();
+        ToastHost.show(this, "扫描历史已清空");
+        view.invalidate();
+    }
+
+    @Override
+    public void setDeepScan(boolean deep) {
+        view.deepScan = deep;
+        ScanSettings.setDeep(this, deep);
+        ToastHost.show(this, deep ? "已切换深度模式，下次体检生效" : "已切换快速模式，下次体检生效");
+        view.invalidate();
+    }
+
+    @Override
+    public void setAutoScan(boolean auto) {
+        view.autoScan = auto;
+        ScanSettings.setAuto(this, auto);
+        ToastHost.show(this, auto ? "启动时将自动体检" : "已关闭启动自动体检");
+        view.invalidate();
     }
 
     @Override
