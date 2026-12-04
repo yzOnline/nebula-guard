@@ -154,7 +154,7 @@ public final class GuardEngine {
             Set<String> hashes = Collections.emptySet();
             try { hashes = HashLibrary.load(ctx); } catch (Throwable ignored) {}
             if (cb != null) cb.onProgress(78, "深度扫描 APK 结构");
-            ApkScanEngine.Result ar = ApkScanEngine.scan(ctx, hashes, (p, s) -> {
+            ApkScanEngine.Result ar = ApkScanEngine.scan(ctx, hashes, trusted, (p, s) -> {
                 if (cb != null) cb.onProgress(78 + Math.min(17, p * 17 / 100), s);
             });
             r.deepApps = ar.appCount;

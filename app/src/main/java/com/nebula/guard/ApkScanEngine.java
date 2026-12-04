@@ -68,6 +68,10 @@ public final class ApkScanEngine {
     private static final Map<String, AppFinding> CACHE = new ConcurrentHashMap<>();
 
     public static Result scan(Context ctx, Set<String> hashLibrary, Progress cb) {
+        return scan(ctx, hashLibrary, Collections.emptySet(), cb);
+    }
+
+    public static Result scan(Context ctx, Set<String> hashLibrary, Set<String> trusted, Progress cb) {
         Result r = new Result();
         PackageManager pm = ctx.getPackageManager();
         List<ApplicationInfo> apps = pm.getInstalledApplications(PackageManager.GET_META_DATA);
@@ -75,6 +79,7 @@ public final class ApkScanEngine {
         for (int i = 0; i < apps.size(); i++) {
             ApplicationInfo ai = apps.get(i);
             if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+            if (trusted != null && trusted.contains(ai.packageName)) continue;
             if (cb != null && i % 8 == 0) cb.onProgress(2 + (int) (88.0 * i / total), "APK 结构 " + (i + 1) + "/" + apps.size());
             AppFinding f = inspect(ctx, pm, ai, hashLibrary);
             if (f == null) continue;

@@ -262,7 +262,7 @@ public class MainActivity extends Activity implements GuardView.Host {
                     ui.post(() -> view.report = scanned);
                 }
 
-                ApkScanEngine.Result ar = ApkScanEngine.scan(this, hashes, (p, s) -> ui.post(() -> {
+                ApkScanEngine.Result ar = ApkScanEngine.scan(this, hashes, TrustStore.packages(this), (p, s) -> ui.post(() -> {
                     view.enginePct = Math.min(99, 31 + p * 68 / 100);
                     view.engineStage = s;
                     if (view.screen == GuardView.ENGINE) view.invalidate();
