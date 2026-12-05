@@ -69,11 +69,19 @@ public final class SelfCheck {
         }
 
         String version = "";
-        try { version = pm.getPackageInfo(pkg, 0).versionName; } catch (Throwable ignored) {}
-        if (version != null && version.length() > 0) {
-            add(r, "版本一致性", "清单版本 " + version, PASS);
+        long code = 0;
+        try {
+            PackageInfo pi = pm.getPackageInfo(pkg, 0);
+            version = pi.versionName;
+            code = android.os.Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+        } catch (Throwable ignored) {}
+        boolean versionOk = version != null && version.equals(BuildConfig.VERSION_NAME)
+                && code == BuildConfig.VERSION_CODE;
+        if (versionOk) {
+            add(r, "版本一致性", "清单 " + version + " / 构建 " + BuildConfig.VERSION_NAME, PASS);
         } else {
-            add(r, "版本一致性", "无法读取清单版本", WARN);
+            add(r, "版本一致性", "清单 " + (version == null ? "未知" : version)
+                    + " / 构建 " + BuildConfig.VERSION_NAME + "，版本不匹配", FAIL);
         }
 
         int hashes = HashLibrary.count(c);
@@ -89,11 +97,11 @@ public final class SelfCheck {
         if (orphan == 0) add(r, "可信引用", "可信应用均仍安装", PASS);
         else add(r, "可信引用", orphan + " 个可信应用已卸载，可一键清理", WARN);
 
-        int mode = ScanSettings.mode(c);
+        int mode = ScanSettings.rawMode(c);
         if (mode >= ScanSettings.MODE_EMERGENCY && mode <= ScanSettings.MODE_FULL) {
             add(r, "扫描配置", "模式 " + modeName(mode) + " · 自动体检 " + (ScanSettings.auto(c) ? "开" : "关"), PASS);
         } else {
-            add(r, "扫描配置", "模式值异常，可一键修复", FAIL);
+            add(r, "扫描配置", "模式值 " + mode + " 异常，可一键修复为普通模式", FAIL);
         }
 
         r.cacheBytes = size(c.getCacheDir());
@@ -124,7 +132,7 @@ public final class SelfCheck {
         }
 
         rr.compactedHistory = ScanHistory.prune(c);
-        int mode = ScanSettings.mode(c);
+        int mode = ScanSettings.rawMode(c);
         if (mode < ScanSettings.MODE_EMERGENCY || mode > ScanSettings.MODE_FULL) {
             ScanSettings.setMode(c, ScanSettings.MODE_NORMAL);
         }

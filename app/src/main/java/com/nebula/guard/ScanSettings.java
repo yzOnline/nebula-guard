@@ -21,8 +21,13 @@ public final class ScanSettings {
     }
 
     public static int mode(Context c) {
-        int mode = prefs(c).getInt(KEY_MODE, MODE_NORMAL);
+        int mode = rawMode(c);
         return mode < MODE_EMERGENCY || mode > MODE_FULL ? MODE_NORMAL : mode;
+    }
+
+    /** 不做回退，供自检识别配置里残留的非法值。 */
+    public static int rawMode(Context c) {
+        return prefs(c).getInt(KEY_MODE, MODE_NORMAL);
     }
 
     public static void setMode(Context c, int mode) {

@@ -551,7 +551,7 @@ public class GuardView extends View {
             drawScoreRing(c, m + dp(36), ry + dp(36), dp(19), e.score, col);
             textCenter(c, String.valueOf(e.score), m + dp(36), ry + dp(40), dp(11), C_INK, true);
             text(c, fmt.format(new Date(e.time)), m + dp(68), ry + dp(27), dp(11), C_INK, true);
-            text(c, "风险 " + e.riskCount + " · 应用 " + e.appCount + " · " + (e.deep ? "深度" : "快速"),
+            text(c, "风险 " + e.riskCount + " · 应用 " + e.appCount + " · " + ScanHistory.shortModeLabel(e.mode),
                     m + dp(68), ry + dp(46), dp(9), e.riskCount > 0 ? C_ORANGE : C_MUTED, false);
             textFitRight(c, e.durationMs > 0 ? String.format(Locale.CHINA, "%.1fs", e.durationMs / 1000f) : "—",
                     w - m - dp(12), ry + dp(38), dp(46), dp(9), C_MUTED, false);

@@ -111,9 +111,12 @@ public class MainActivity extends Activity implements GuardView.Host {
             ui.post(() -> {
                 view.report = scanned;
                 view.scanning = false;
-                view.selfCheck = scanned.selfCheck;
+                // 普通/紧急扫描不会产生自检结果，保留上一次全方位自检，避免设置页被清空。
+                if (scanned.selfCheck != null) {
+                    view.selfCheck = scanned.selfCheck;
+                }
                 if (recordHistory) {
-                    ScanHistory.add(this, scanned, full);
+                    ScanHistory.add(this, scanned, mode);
                     view.history = ScanHistory.list(this);
                 }
                 view.trusted = TrustStore.entries(this);
