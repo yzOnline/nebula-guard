@@ -1,8 +1,40 @@
 # 星云安全 · Nebula Guard
 
-一款运行在 Android 上的本地安全工具。整体参照 360 安全卫士的功能密度，界面采用薄荷绿、白色大圆角卡片和低饱和提示，不做广告，也不做红黄警告堆叠。
+**一个不联网也能干活的 Android 本地安全工具：体检、查杀、设备详情、网络诊断、Root 与工具挂载。**
 
-当前版本：**1.5.1（versionCode 8）**，包名 `com.nebula.guard`，支持 Android 7.0（API 24）及以上。
+界面按薄荷绿 + 白色大圆角卡片设计，参照 360 的功能密度，但不做广告、不堆红黄警告、不上传数据。
+
+[![Release](https://img.shields.io/badge/release-1.5.1-2FBF9B)](https://github.com/yzOnline/nebula-guard/releases/latest)
+[![Platform](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#安装)
+[![Java](https://img.shields.io/badge/Java-17-orange?logo=openjdk&logoColor=white)](#构建)
+[![License](https://img.shields.io/badge/license-MIT-3DA639)](#许可证)
+
+## 30 秒上手
+
+1. 打开 [最新 Release](https://github.com/yzOnline/nebula-guard/releases/latest)，下载 `NebulaGuard-x.y.z.apk`。
+2. 手机允许“安装未知来源应用”，安装后打开。
+3. 首次进入会做一次启动体检；想快就切「紧急模式」，想查全就切「全方位自检」。
+
+当前版本 **1.5.1（versionCode 8）**，包名 `com.nebula.guard`，Android 7.0（API 24）及以上。
+
+## 能做什么
+
+| 模块 | 能力 |
+| --- | --- |
+| 体检与查杀 | 权限、Root、SELinux、ADB、补丁、VPN/代理，快速/深度双模式 |
+| 引擎中心 | 行为启发式、APK 结构、SHA-256 签名比对、完整性、网络环境五个引擎 |
+| 三大模式 | 紧急（只看高危）、普通（日常）、全方位自检（含自身完整性） |
+| 抓包中心 | 流量审计、抓包环境检测、显式启动 HttpCanary/ProxyPin/Reqable/PCAPdroid 等 |
+| 设备详情 | 硬件、系统、存储、网络等本机信息 |
+| 工具挂载 | 调起 Root 管理、网络调试类应用，不读取对方数据 |
+| 隐私 | 无账号、无统计 SDK、不上传扫描结果 |
+
+## 安装
+
+- 从 [Releases](https://github.com/yzOnline/nebula-guard/releases) 下载 APK，V2 + V3 签名。
+- 覆盖安装不会丢设置和扫描历史；从其他签名版本切换需先卸载。
+- 部分 ROM 会限制“安装未知应用”和后台自启，装完建议在系统设置里给本应用放行。
+
 
 ## 1.5.1 修复
 
@@ -108,4 +140,12 @@ Release 包默认不配置签名。正式签名证书与密码不进入仓库；
 
 ## 下载
 
-安装包在本仓库的 Releases 中：`v1.5.1`。
+安装包在本仓库的 Releases 中，最新为 `v1.5.1`；历史版本保留在 Releases 列表，不会删除。
+
+## 反馈
+
+发现误报、漏报、闪退或某个机型字段读不到，请开 [Issue](https://github.com/yzOnline/nebula-guard/issues)，附上机型、Android 版本、扫描模式和截图。
+
+## 许可证
+
+本项目采用 **MIT License**，可自由使用、修改、再发布和商用，保留版权声明与许可证文本即可。见 [LICENSE](LICENSE)。

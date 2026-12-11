@@ -1,0 +1,32 @@
+name: Bug 反馈
+description: 闪退、误报、漏报、字段读不到
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: 星云安全版本
+      placeholder: 例如 1.5.1
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 机型与系统
+      placeholder: 例如 小米 13 / Android 14 / MIUI 版本
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 扫描模式
+      options: [紧急模式, 普通模式, 全方位自检]
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: 问题描述与复现步骤
+    validations:
+      required: true
