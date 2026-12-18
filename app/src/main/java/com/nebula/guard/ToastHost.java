@@ -5,10 +5,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
 
+/** 引擎层需要提示用户时的统一出口，避免引擎直接依赖界面类。 */
 public final class ToastHost {
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
     private ToastHost() {}
-    public static void show(Context ctx, String text) {
-        MAIN.post(() -> Toast.makeText(ctx.getApplicationContext(), text, Toast.LENGTH_SHORT).show());
+
+    public static void show(Context ctx, String msg) {
+        if (ctx == null || msg == null) return;
+        final Context app = ctx.getApplicationContext();
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, msg, Toast.LENGTH_SHORT).show());
     }
 }
