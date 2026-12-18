@@ -8,7 +8,7 @@
 
 2.0.0 把界面层整个推倒重写：三层架构（核心引擎 / 数据 / 原生界面），滑动、点击、搜索全部交给系统实现，不再自己算坐标。详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-[![Release](https://img.shields.io/badge/release-2.0.0-2FBF9B)](https://github.com/yzOnline/nebula-guard/releases/latest)
+[![Release](https://img.shields.io/badge/release-2.1.0-2FBF9B)](https://github.com/yzOnline/nebula-guard/releases/latest)
 [![Platform](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#安装)
 [![Java](https://img.shields.io/badge/Java-17-orange?logo=openjdk&logoColor=white)](#构建)
 [![License](https://img.shields.io/badge/license-MIT-3DA639)](#许可证)
@@ -19,7 +19,7 @@
 2. 手机允许“安装未知来源应用”，安装后打开。
 3. 首次进入会做一次启动体检；想快就切「紧急模式」，想查全就切「全方位自检」。
 
-当前版本 **2.0.0（versionCode 10）**，包名 `com.nebula.guard`，Android 7.0（API 24）及以上。
+当前版本 **2.1.0（versionCode 11）**，包名 `com.nebula.guard`，Android 7.0（API 24）及以上。
 
 ## 能做什么
 
@@ -40,6 +40,14 @@
 - 覆盖安装不会丢设置和扫描历史；从其他签名版本切换需先卸载。
 - 部分 ROM 会限制“安装未知应用”和后台自启，装完建议在系统设置里给本应用放行。
 
+
+## 2.1.0 更新：守版本线
+
+- **检查更新**：读 GitHub Releases，先走 API，被限流（未认证 60 次/小时）自动退回 `releases/latest` 的 302 跳转；两天内检查过不重复打扰；弹窗可「以后再说」或「跳过此版本」。
+- **应用详情列出实际持有的敏感权限**：点任意应用，直接看到它拿了哪几项（短信、麦克风、无障碍等），不用再翻系统设置对照。
+- **体检摘要导出**：把最近一次结果分享成纯文本，不写文件、不联网。
+- **崩溃兜底**：未捕获异常写进私有目录，下次启动提示；「我的」里可查看堆栈并清除。
+- 全部动作在后台线程，主线程不阻塞。
 
 ## 2.0.0 重建：界面层推倒重写
 
@@ -140,6 +148,13 @@
 
 结论是训练放在电脑/服务器，手机端只加载模型、规则和哈希；GPL 引擎不直接内嵌进闭源 APK。
 
+## 文档
+
+- [架构](docs/ARCHITECTURE.md)：三层怎么切、为什么这么切
+- [资料汇编](docs/RESEARCH.md)：竞品拆解、开源引擎、平台红线、更新机制
+- [路线图](docs/ROADMAP.md)：2.1 → 3.0 的能力与取舍
+- [操作手册](docs/PLAYBOOK.md)：怎么改一版、怎么发布、怎么定位问题
+
 ## 构建
 
 需要 JDK 17 与 Android SDK 33：
@@ -159,14 +174,15 @@ Release 包默认不配置签名。正式签名证书与密码不进入仓库；
 - Root 检测依赖设备上的 `su` 实现，部分隐藏 Root 的环境可能检测不到。
 - 工具挂载只负责启动外部应用，不读取对方的进程、证书或流量内容。
 - 不同 ROM 对部分设备字段的开放程度不同，页面会显示“未知”或限制说明。
-- 2.0.0 已完成编译和 V2/V3 签名校验，但云主机没有 Android 真机/模拟器，首屏布局、列表惯性、搜索过滤、应用详情面板仍需实机验收。
+- 2.1.0 已完成编译和 V2/V3 签名校验，但云主机没有 Android 真机/模拟器，更新弹窗、权限明细、崩溃记录仍需实机验收。
+- 更新检查依赖 GitHub 连通性，大陆网络下可能失败，失败只提示不重试。
 - 权限审计只能看到「已授予」状态，读不到用户实际使用频次；部分定制 ROM 会把系统应用也标成第三方，计数可能偏大。
 - 全方位模式首次运行会读取所有非系统 APK，耗时明显高于普通模式；后续扫描会复用缓存，但仍需真机确认缓存失效逻辑。
 - 云端抓包尚未接入采集端；当前只提供入口和说明，不做静默抓包或静默上传。
 
 ## 下载
 
-安装包在本仓库的 Releases 中，最新为 `v2.0.0`；历史版本保留在 Releases 列表，不会删除。
+安装包在本仓库的 Releases 中，最新为 `v2.1.0`；历史版本保留在 Releases 列表，不会删除。
 
 ## 反馈
 

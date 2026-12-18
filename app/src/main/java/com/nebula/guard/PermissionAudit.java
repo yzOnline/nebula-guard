@@ -165,6 +165,28 @@ public final class PermissionAudit {
         return r;
     }
 
+    /** 单个应用实际持有哪几项敏感权限，用于应用详情面板。 */
+    public static List<String> heldBy(Context ctx, String pkg) {
+        List<String> out = new ArrayList<>();
+        PackageManager pm = ctx.getPackageManager();
+        List<String> acc = accessibilityPackages(ctx);
+        List<String> adm = adminPackages(ctx);
+        for (Def d : DEFS) {
+            if (d.special == 1) {
+                if (acc.contains(pkg)) out.add(d.label);
+                continue;
+            }
+            if (d.special == 3) {
+                if (adm.contains(pkg)) out.add(d.label);
+                continue;
+            }
+            try {
+                if (pm.checkPermission(d.perm, pkg) == PackageManager.PERMISSION_GRANTED) out.add(d.label);
+            } catch (Throwable ignored) {}
+        }
+        return out;
+    }
+
     public static List<String> accessibilityPackages(Context ctx) {
         List<String> out = new ArrayList<>();
         try {

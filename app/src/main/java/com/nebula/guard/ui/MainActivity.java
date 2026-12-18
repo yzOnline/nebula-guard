@@ -23,10 +23,14 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.nebula.guard.BuildConfig;
+import com.nebula.guard.CrashGuard;
 import com.nebula.guard.GuardEngine;
 import com.nebula.guard.ScanHistory;
 import com.nebula.guard.ScanSettings;
 import com.nebula.guard.TrustStore;
+import com.nebula.guard.UpdateChecker;
+import com.nebula.guard.UpdateStore;
 
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -55,6 +59,7 @@ public class MainActivity extends Activity implements Host {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashGuard.install(this);
         bg = Executors.newFixedThreadPool(3);
         ui = new Handler(Looper.getMainLooper());
         engine = new GuardEngine(this);
@@ -83,6 +88,12 @@ public class MainActivity extends Activity implements Host {
         for (Page p : pages) content.addView(p.root());
 
         openPage(0);
+
+        String crash = CrashGuard.lastCrash(this);
+        if (crash != null) {
+            ui.postDelayed(() -> toast("上次启动时崩溃过，记录在「我的 · 上次崩溃」"), 1500);
+        }
+        if (UpdateStore.shouldAutoCheck(this)) ui.postDelayed(() -> checkUpdate(false), 2200);
     }
 
     private View buildHeader() {
@@ -265,6 +276,23 @@ public class MainActivity extends Activity implements Host {
             box.addView(Widgets.kv(this, "类型", system ? "系统应用" : "第三方应用"));
         } catch (Throwable ignored) {}
 
+        java.util.List<String> held = com.nebula.guard.PermissionAudit.heldBy(this, pkg);
+        if (!held.isEmpty()) {
+            LinearLayout heldBox = Widgets.vertical(this);
+            heldBox.setBackground(Theme.round(Theme.PURPLE_SOFT, 12, this));
+            heldBox.setPadding(Theme.dp(this, 12), Theme.dp(this, 10), Theme.dp(this, 12), Theme.dp(this, 10));
+            heldBox.addView(Widgets.text(this, "已持有的敏感权限 · " + held.size() + " 项", 12.5f, Theme.PURPLE, true));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < held.size(); i++) {
+                if (i > 0) sb.append(" · ");
+                sb.append(held.get(i));
+            }
+            TextView hv = Widgets.text(this, sb.toString(), 11.5f, Theme.TEXT_SUB, false);
+            hv.setPadding(0, Theme.dp(this, 4), 0, 0);
+            heldBox.addView(hv);
+            box.addView(heldBox, Widgets.lpMatch(10, this));
+        }
+
         GuardEngine.RiskApp risk = null;
         if (report != null) {
             for (GuardEngine.RiskApp ra : report.risks) if (pkg.equals(ra.pkg)) { risk = ra; break; }
@@ -327,6 +355,65 @@ public class MainActivity extends Activity implements Host {
 
     private void dismissDialog() {
         if (dialog != null && dialog.isShowing()) dialog.dismiss();
+    }
+
+    /** 检查更新：manual=true 时无论结果都回一句，自动检查只在有新版本时弹窗。 */
+    public void checkUpdate(boolean manual) {
+        if (manual) toast("正在检查更新…");
+        bg.execute(() -> {
+            UpdateChecker.Release release = null;
+            String error = null;
+            try { release = UpdateChecker.latest(); }
+            catch (Throwable t) { error = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage(); }
+            final UpdateChecker.Release r = release;
+            final String err = error;
+            ui.post(() -> {
+                UpdateStore.markChecked(this);
+                if (r == null) {
+                    if (manual) toast("检查失败：" + err);
+                    return;
+                }
+                UpdateStore.setLastSeen(this, r.tag);
+                if (!UpdateChecker.isNewer(r.version(), BuildConfig.VERSION_NAME)) {
+                    if (manual) toast("已是最新版本 " + BuildConfig.VERSION_NAME);
+                    return;
+                }
+                if (!manual && r.tag.equals(UpdateStore.skipped(this))) return;
+                showUpdateDialog(r);
+            });
+        });
+    }
+
+    private void showUpdateDialog(UpdateChecker.Release r) {
+        String notes = r.notes == null ? "" : r.notes.trim();
+        if (notes.length() > 900) notes = notes.substring(0, 900) + "…";
+        String message = "当前版本：" + BuildConfig.VERSION_NAME
+                + "\n新版本：" + r.version()
+                + (notes.isEmpty() ? "" : "\n\n" + notes);
+        new AlertDialog.Builder(this)
+                .setTitle("发现新版本 " + r.version())
+                .setMessage(message)
+                .setPositiveButton("去下载", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(r.url.isEmpty()
+                                ? "https://github.com/yzOnline/nebula-guard/releases/latest" : r.url))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Throwable t) { toast("没有可用的浏览器"); }
+                })
+                .setNegativeButton("以后再说", null)
+                .setNeutralButton("跳过此版本", (d, w) -> {
+                    UpdateStore.skip(this, r.tag);
+                    toast("已跳过 " + r.tag + "，下次手动检查仍会提示");
+                })
+                .show();
+    }
+
+    public String lastCrash() {
+        return CrashGuard.lastCrash(this);
+    }
+
+    public void clearCrash() {
+        CrashGuard.clear(this);
     }
 
     @Override

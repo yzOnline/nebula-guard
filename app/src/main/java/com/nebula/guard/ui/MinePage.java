@@ -243,13 +243,41 @@ public class MinePage extends Page {
             row.addView(score);
             card.addView(row);
         }
+        LinearLayout act = Widgets.horizontal(c);
+        TextView export = Widgets.smallButton(c, "导出本次摘要", Theme.PRIMARY_DEEP);
+        export.setOnClickListener(v -> {
+            GuardEngine.Report rep = host.report();
+            StringBuilder sb = new StringBuilder("星云安全 体检摘要\n");
+            if (rep == null) {
+                sb.append("还没有体检结果\n");
+            } else {
+                sb.append("时间：").append(Fmt.time(System.currentTimeMillis())).append('\n')
+                        .append("安全分：").append(rep.score).append('\n')
+                        .append("应用数：").append(rep.appCount).append('\n')
+                        .append("风险应用：").append(rep.riskCount).append('\n')
+                        .append("Root：").append(rep.root ? "有" : "无").append('\n')
+                        .append("VPN/代理：").append(rep.vpn ? "VPN" : (rep.proxy ? "代理" : "无")).append('\n')
+                        .append("网络：").append(rep.networkType).append('\n');
+            }
+            android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(android.content.Intent.EXTRA_TEXT, sb.toString());
+            try {
+                c.startActivity(android.content.Intent.createChooser(send, "导出体检摘要")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Throwable t) { host.toast("没有可用的分享目标"); }
+        });
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elp.rightMargin = Theme.dp(c, 8);
+        act.addView(export, elp);
         TextView clear = Widgets.smallButton(c, "清空历史", Theme.RED);
         clear.setOnClickListener(v -> {
             ScanHistory.clear(c);
             host.toast("历史已清空");
             render();
         });
-        card.addView(clear, Widgets.lpMatch(10, c));
+        act.addView(clear);
+        card.addView(act, Widgets.lpMatch(10, c));
         return card;
     }
 
@@ -261,6 +289,35 @@ public class MinePage extends Page {
         card.addView(Widgets.kv(c, "包名", c.getPackageName()));
         card.addView(Widgets.kv(c, "签名", selfResult == null ? "自检后显示" : shortSha(selfResult.certSha)));
         card.addView(Widgets.kv(c, "隐私", "无账号 · 无统计 SDK · 不上传"));
+
+        card.addView(Widgets.kv(c, "更新检查",
+                com.nebula.guard.UpdateStore.lastCheck(c) == 0 ? "还没检查过" : Fmt.ago(com.nebula.guard.UpdateStore.lastCheck(c))));
+
+        LinearLayout upd = Widgets.horizontal(c);
+        TextView check = Widgets.smallButton(c, "检查更新", Theme.PRIMARY_DEEP);
+        check.setOnClickListener(v -> host.checkUpdate(true));
+        upd.addView(check);
+        TextView seen = Widgets.text(c, com.nebula.guard.UpdateStore.lastSeen(c).isEmpty()
+                ? "" : "远端最新 " + com.nebula.guard.UpdateStore.lastSeen(c), 11, Theme.TEXT_FAINT, false);
+        seen.setPadding(Theme.dp(c, 10), 0, 0, 0);
+        upd.addView(seen);
+        card.addView(upd, Widgets.lpMatch(10, c));
+
+        String crash = host.lastCrash();
+        if (crash != null) {
+            TextView crashBtn = Widgets.smallButton(c, "上次崩溃记录", Theme.RED);
+            crashBtn.setOnClickListener(v -> new android.app.AlertDialog.Builder(host)
+                    .setTitle("上次崩溃")
+                    .setMessage(crash)
+                    .setPositiveButton("清除记录", (d, w) -> {
+                        host.clearCrash();
+                        host.toast("崩溃记录已清除");
+                        render();
+                    })
+                    .setNegativeButton("关闭", null)
+                    .show());
+            card.addView(crashBtn, Widgets.lpMatch(10, c));
+        }
 
         LinearLayout row = Widgets.horizontal(c);
         TextView repo = Widgets.smallButton(c, "GitHub 仓库", Theme.PRIMARY_DEEP);

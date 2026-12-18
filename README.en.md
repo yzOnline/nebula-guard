@@ -4,7 +4,7 @@
 
 Mint-green cards on white, high feature density without ads, without stacked red/yellow scare banners, and without uploading your data.
 
-[![Release](https://img.shields.io/badge/release-2.0.0-2FBF9B)](https://github.com/yzOnline/nebula-guard/releases/latest)
+[![Release](https://img.shields.io/badge/release-2.1.0-2FBF9B)](https://github.com/yzOnline/nebula-guard/releases/latest)
 [![Platform](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#install)
 [![Java](https://img.shields.io/badge/Java-17-orange?logo=openjdk&logoColor=white)](#build)
 [![License](https://img.shields.io/badge/license-MIT-3DA639)](#license)
@@ -17,7 +17,14 @@ Mint-green cards on white, high feature density without ads, without stacked red
 2. Allow "install unknown apps" on your phone, then install and open it.
 3. The first launch runs a checkup. Pick **Emergency** for a fast high-risk-only pass, or **Full audit** for the deepest scan.
 
-Current version **2.0.0 (versionCode 10)**, package `com.nebula.guard`, Android 7.0 (API 24) and above.
+Current version **2.1.0 (versionCode 11)**, package `com.nebula.guard`, Android 7.0 (API 24) and above.
+
+## What's new in 2.1.0
+
+- **Update check** against GitHub Releases: API first, automatic fallback to the `releases/latest` 302 redirect when the unauthenticated limit (60/h) is hit. Checked at most once per two days, and the dialog can be dismissed or that version skipped.
+- **Per-app permission list** in the app sheet: see exactly which sensitive permissions an app holds.
+- **Export a scan summary** as plain text (share sheet, nothing written to disk).
+- **Crash guard**: uncaught exceptions are written to private storage and surfaced on next launch.
 
 ## 2.0.0: UI layer rewritten from scratch
 
