@@ -65,6 +65,7 @@ public class GuardView extends View {
     public static final int TRUST = 12;
     public static final int HISTORY = 13;
     public static final int SELFCHECK = 14;
+    public static final int PERMISSIONS = 15;
 
     private static final int C_BG1 = 0xFFF8FBF9;
     private static final int C_BG2 = 0xFFEAF4EF;
@@ -114,6 +115,8 @@ public class GuardView extends View {
     public List<ScanHistory.Entry> history = new ArrayList<>();
     public SelfCheck.Result selfCheck;
     public boolean repairing;
+    public PermissionAudit.Report permissionReport;
+    public boolean loadingPermissions;
 
     public float scroll;
     private int contentH;
@@ -165,6 +168,7 @@ public class GuardView extends View {
         else if (screen == TRUST) drawTrust(c, w);
         else if (screen == HISTORY) drawHistory(c, w);
         else if (screen == SELFCHECK) drawSelfCheck(c, w);
+        else if (screen == PERMISSIONS) drawPermissions(c, w);
         c.restore();
         drawNav(c, w, h);
     }
@@ -185,7 +189,12 @@ public class GuardView extends View {
                 return (int) (dp(92) + dp(230) + dp(36) + dp(46) + netTools().size() * dp(76) + dp(40) + dp(120) + dp(40));
             case PRIVACY: {
                 int n = report == null ? 0 : report.risks.size();
-                return (int) (dp(92) + dp(104) + dp(40) + (n == 0 ? dp(100) : n * dp(74)) + dp(40));
+                return (int) (dp(92) + dp(104) + dp(40) + (n == 0 ? dp(100) : n * dp(74)) + dp(66));
+            }
+            case PERMISSIONS: {
+                if (permissionReport == null) return (int) (dp(92) + dp(150) + dp(40));
+                int n = permissionReport.items.size();
+                return (int) (dp(92) + dp(132) + dp(34) + n * dp(84) + dp(70));
             }
             case JUNK: return (int) (dp(92) + dp(340) + dp(40));
             case PICKER: {
@@ -705,12 +714,12 @@ public class GuardView extends View {
 
         float ly = y + dp(120);
         text(c, "需要关注的应用", m, ly, dp(15), C_INK, true);
-        if (report == null || report.risks.isEmpty()) {
+        int riskCount = report == null ? 0 : report.risks.size();
+        if (riskCount == 0) {
             card(c, m, ly + dp(14), w - m * 2, dp(76), dp(16));
             text(c, "没有应用同时命中多项敏感权限。", m + dp(16), ly + dp(58), dp(10), C_MUTED, false);
-            return;
         }
-        for (int i = 0; i < report.risks.size(); i++) {
+        for (int i = 0; i < riskCount; i++) {
             GuardEngine.RiskApp ra = report.risks.get(i);
             float ry = ly + dp(14) + i * dp(74);
             card(c, m, ry, w - m * 2, dp(66), dp(16));
@@ -721,6 +730,56 @@ public class GuardView extends View {
             textFit(c, ra.reason, m + dp(60), ry + dp(46), w - m * 2 - dp(76), dp(9), C_MUTED, false);
             text(c, "›", w - m - dp(14), ry + dp(38), dp(18), C_MUTED, false);
         }
+
+        // 高危权限明细入口
+        float by = ly + dp(14) + (riskCount == 0 ? dp(76) : riskCount * dp(74)) + dp(18);
+        pillFill(c, m, by, w - m * 2, dp(46), C_TEAL, "高危权限明细", C_WHITE, dp(13));
+        textCenter(c, "逐项查看谁在读取短信、定位、麦克风", w / 2f, by + dp(64), dp(9), C_MUTED, false);
+    }
+
+    private void drawPermissions(Canvas c, int w) {
+        header(c, w, "权限审计", "按授权结果统计，只看第三方应用", true);
+        float m = dp(20);
+        float y = dp(90);
+        PermissionAudit.Report r = permissionReport;
+        if (r == null) {
+            card(c, m, y, w - m * 2, dp(120), dp(20));
+            textCenter(c, loadingPermissions ? "正在统计权限授权…" : "暂无数据", w / 2f, y + dp(66), dp(12), C_MUTED, false);
+            return;
+        }
+
+        card(c, m, y, w - m * 2, dp(118), dp(20));
+        text(c, String.valueOf(r.score), m + dp(20), y + dp(52), dp(32), r.score >= 80 ? C_TEAL : (r.score >= 60 ? C_ORANGE : C_RED), true);
+        text(c, "权限分", m + dp(20), y + dp(72), dp(10), C_MUTED, false);
+        text(c, r.totalGranted + " 次授权", m + dp(110), y + dp(44), dp(13), C_INK, true);
+        text(c, r.holders + " 个应用权限堆叠", m + dp(110), y + dp(64), dp(10), C_MUTED, false);
+        text(c, r.accessibilityCount + " 个无障碍 · " + r.adminCount + " 个设备管理员", m + dp(110), y + dp(86), dp(10), C_MUTED, false);
+        text(c, "点任意一行去系统设置", m + dp(20), y + dp(106), dp(9), C_MUTED, false);
+
+        float ly = y + dp(132);
+        text(c, "敏感权限明细", m, ly, dp(15), C_INK, true);
+        if (r.items.isEmpty()) {
+            card(c, m, ly + dp(14), w - m * 2, dp(76), dp(16));
+            text(c, "没有第三方应用持有下列敏感权限。", m + dp(16), ly + dp(58), dp(10), C_MUTED, false);
+            return;
+        }
+
+        for (int i = 0; i < r.items.size(); i++) {
+            PermissionAudit.Item it = r.items.get(i);
+            float ry = ly + dp(34) + i * dp(84);
+            card(c, m, ry, w - m * 2, dp(76), dp(16));
+            boolean high = "高".equals(it.risk);
+            p.setColor(high ? C_RED_BG : C_ORANGE_BG);
+            c.drawRoundRect(new RectF(m + dp(14), ry + dp(14), m + dp(50), ry + dp(50)), dp(10), dp(10), p);
+            drawGlyph(c, "lock", m + dp(32), ry + dp(32), dp(16), high ? C_RED : C_ORANGE);
+            textFit(c, it.label, m + dp(60), ry + dp(28), w - m * 2 - dp(150), dp(12), C_INK, true);
+            String names = it.apps.isEmpty() ? "无" : android.text.TextUtils.join("、", it.apps);
+            textFit(c, it.count + " 个 · " + names, m + dp(60), ry + dp(47), w - m * 2 - dp(150), dp(9), C_MUTED, false);
+            pill(c, w - m - dp(58), ry + dp(18), dp(44), dp(22), high ? C_RED_BG : C_ORANGE_BG, it.risk + "危", high ? C_RED : C_ORANGE, dp(9));
+            textFitRight(c, it.systemCount > 0 ? "含系统 " + it.systemCount : "", w - m - dp(14), ry + dp(62), dp(70), dp(8), C_MUTED, false);
+        }
+        textCenter(c, "统计口径：checkPermission 返回已授予，系统应用单独计数", w / 2f,
+                ly + dp(34) + r.items.size() * dp(84) + dp(30), dp(9), C_MUTED, false);
     }
 
     private void drawJunk(Canvas c, int w) {
@@ -990,7 +1049,7 @@ public class GuardView extends View {
         float itemW = w / 5f;
         for (int i = 0; i < 5; i++) {
             float cx = itemW * i + itemW / 2f;
-            boolean active = ((screen == HOME || screen == NETWORK || screen == PRIVACY || screen == JUNK || screen == DEVICE) && i == 0)
+            boolean active = ((screen == HOME || screen == NETWORK || screen == PRIVACY || screen == PERMISSIONS || screen == JUNK || screen == DEVICE) && i == 0)
                     || ((screen == SCAN || screen == SETTINGS || screen == TRUST || screen == HISTORY || screen == SELFCHECK) && i == 1)
                     || ((screen == TOOLS || screen == PICKER || screen == CAPTURE) && i == 2)
                     || (screen == ENGINE && i == 3)
@@ -1137,6 +1196,28 @@ public class GuardView extends View {
             return;
         }
 
+        if (screen == PRIVACY) {
+            int riskCount = report == null ? 0 : report.risks.size();
+            float by = dp(210) + dp(14) + (riskCount == 0 ? dp(76) : riskCount * dp(74)) + dp(18);
+            if (cy > by && cy < by + dp(46) && x > m && x < w - m) {
+                host.setScreen(PERMISSIONS);
+            }
+            return;
+        }
+
+        if (screen == PERMISSIONS) {
+            PermissionAudit.Report r = permissionReport;
+            if (r == null) return;
+            float ly = dp(222) + dp(34);
+            int idx = (int) ((cy - ly) / dp(84));
+            if (cy >= ly && idx >= 0 && idx < r.items.size()
+                    && x > m && x < w - m
+                    && cy < ly + idx * dp(84) + dp(76)) {
+                PermissionAudit.openSettings(getContext(), r.items.get(idx));
+            }
+            return;
+        }
+
         if (screen == ENGINE) {
             float hy = dp(78), hh = dp(122);
             float bx = w - m - dp(14) - dp(122), by = hy + hh - dp(54);
@@ -1274,6 +1355,7 @@ public class GuardView extends View {
 
     private void goBackTo() {
         if (screen == PICKER) host.setScreen(TOOLS);
+        else if (screen == PERMISSIONS) host.setScreen(PRIVACY);
         else if (screen == TRUST || screen == HISTORY || screen == SELFCHECK) host.setScreen(SETTINGS);
         else if (screen == SETTINGS) host.setScreen(SCAN);
         else host.setScreen(HOME);

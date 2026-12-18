@@ -4,7 +4,7 @@
 
 Mint-green cards on white, high feature density without ads, without stacked red/yellow scare banners, and without uploading your data.
 
-[![Release](https://img.shields.io/badge/release-1.5.1-2FBF9B)](https://github.com/yzOnline/nebula-guard/releases/latest)
+[![Release](https://img.shields.io/badge/release-1.6.0-2FBF9B)](https://github.com/yzOnline/nebula-guard/releases/latest)
 [![Platform](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#install)
 [![Java](https://img.shields.io/badge/Java-17-orange?logo=openjdk&logoColor=white)](#build)
 [![License](https://img.shields.io/badge/license-MIT-3DA639)](#license)
@@ -17,7 +17,15 @@ Mint-green cards on white, high feature density without ads, without stacked red
 2. Allow "install unknown apps" on your phone, then install and open it.
 3. The first launch runs a checkup. Pick **Emergency** for a fast high-risk-only pass, or **Full audit** for the deepest scan.
 
-Current version **1.5.1 (versionCode 8)**, package `com.nebula.guard`, Android 7.0 (API 24) and above.
+Current version **1.6.0 (versionCode 9)**, package `com.nebula.guard`, Android 7.0 (API 24) and above.
+
+## What's new in 1.6.0
+
+- **Permission Audit screen**: reachable from the Privacy page, lists 16 sensitive permissions (SMS, call log, contacts, background location, microphone, camera, all-files access, overlay, install packages, usage access, accessibility, device admin).
+- **Counts actual grants** via `checkPermission`, third-party apps counted separately from system apps.
+- **Permission stacking**: any app holding 3+ sensitive permissions is listed, with a 0-100-ish permission score.
+- **One-tap jump** to the matching system settings page.
+- Everything is computed in memory; nothing leaves the device.
 
 ## What it does
 

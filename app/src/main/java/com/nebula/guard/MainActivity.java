@@ -431,5 +431,23 @@ public class MainActivity extends Activity implements GuardView.Host {
     }
 
     @Override
-    public void setScreen(int screen) { view.screen = screen; view.scroll = 0; view.invalidate(); }
+    public void setScreen(int screen) {
+        view.screen = screen;
+        view.scroll = 0;
+        view.invalidate();
+        if (screen == GuardView.PERMISSIONS && view.permissionReport == null && !view.loadingPermissions) {
+            view.loadingPermissions = true;
+            bg.execute(() -> {
+                PermissionAudit.Report r;
+                try { r = PermissionAudit.audit(this); }
+                catch (Throwable t) { r = PermissionAudit.Report.EMPTY; }
+                final PermissionAudit.Report rr = r;
+                ui.post(() -> {
+                    view.permissionReport = rr;
+                    view.loadingPermissions = false;
+                    view.invalidate();
+                });
+            });
+        }
+    }
 }
